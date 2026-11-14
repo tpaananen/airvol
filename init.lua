@@ -3,10 +3,23 @@ local MAX_ATTEMPTS  = 10        -- number of times to retry to set the volume if
 local RETRY_DELAY   = 0.2       -- retry delay in seconds
 local DEVICE_NAME   = "airpods" -- matches by "contains" case insensitive
 
-local TARGET_BALANCE    = 0.5    -- 0.0 = left, 0.5 = center, 1.0 = right
+local TARGET_BALANCE    = 0.5   -- 0.0 = left, 0.5 = center, 1.0 = right
 local BALANCE_TOLERANCE = 0.01  -- balance is a float, compare with a tolerance
 
 local lastDeviceName = ""
+local retryTimer = nil          -- single pending retry, so chains never overlap
+
+-- plain (non-pattern), case insensitive "contains" match
+local function isTarget(name)
+    return name ~= nil and string.find(string.lower(name), DEVICE_NAME, 1, true) ~= nil
+end
+
+local function cancelRetry()
+    if retryTimer then
+        retryTimer:stop()
+        retryTimer = nil
+    end
+end
 
 -- returns true when the balance is centered, or when the device has no balance control
 local function setDeviceBalance(device)
@@ -31,10 +44,7 @@ local function setDeviceVolume(device, target)
         return nil -- device not responding (disconnecting or not ready yet)
     end
 
-    local actual = round(current, 0)
-    if actual <= target then
-        device:setVolume(actual)
-    else
+    if round(current, 0) > target then
         device:setVolume(target)
     end
 
@@ -43,6 +53,8 @@ local function setDeviceVolume(device, target)
 end
 
 local function enforceVolume(attemptsLeft)
+    retryTimer = nil
+
     local device = hs.audiodevice.defaultOutputDevice()
     if not device then
         print("Warning: defaultOutputDevice returned nil")
@@ -55,9 +67,13 @@ local function enforceVolume(attemptsLeft)
         return
     end
 
-    if not string.find(string.lower(name), DEVICE_NAME) then
+    if not isTarget(name) then
         print("Device is not a target device: " .. name)
         return
+    end
+
+    local function retry()
+        retryTimer = hs.timer.doAfter(RETRY_DELAY, function() enforceVolume(attemptsLeft - 1) end)
     end
 
     local attempt = MAX_ATTEMPTS + 1 - attemptsLeft
@@ -69,7 +85,7 @@ local function enforceVolume(attemptsLeft)
         print("Attempt " .. attempt .. ": device did not report a volume")
         if attemptsLeft > 1 then
             -- next attempt re-checks the default device and stops if it is no longer a target
-            hs.timer.doAfter(RETRY_DELAY, function() enforceVolume(attemptsLeft - 1) end)
+            retry()
         else
             print("Final attempt done, device never reported a volume")
         end
@@ -82,29 +98,33 @@ local function enforceVolume(attemptsLeft)
         return
     end
 
-    print("Attempt " .. attempt .. ": tried " .. TARGET_VOLUME .. ", actual " .. volume .. ", balance ok: " .. tostring(balanceOk))
+    print("Attempt " .. attempt .. ": target " .. TARGET_VOLUME .. ", actual " .. volume .. ", balance ok: " .. tostring(balanceOk))
 
     if attemptsLeft > 1 then
-        hs.timer.doAfter(RETRY_DELAY, function() enforceVolume(attemptsLeft - 1) end)
+        retry()
     else
         print("Final attempt done, volume is " .. volume .. ", balance ok: " .. tostring(balanceOk))
-        hs.alert.show(name .. " connected, volume targetting to " .. TARGET_VOLUME .. " did not succeed. Current volume " .. volume
+        hs.alert.show(name .. " connected, volume targeting to " .. TARGET_VOLUME .. " did not succeed. Current volume " .. volume
             .. (balanceOk and "" or ", balance could not be centered"))
     end
 end
 
-function audioDeviceChanged()
+local function audioDeviceChanged()
     local current = hs.audiodevice.defaultOutputDevice()
     local name = current and current:name() or "nil"
 
     if name ~= lastDeviceName then
-        lastDeviceName = name or ""
-        print("Device changed: " .. tostring(name))
-        if name and string.find(string.lower(name), DEVICE_NAME) then
+        lastDeviceName = name
+        print("Device changed: " .. name)
+        cancelRetry()
+        if isTarget(name) then
             enforceVolume(MAX_ATTEMPTS)
         end
     end
 end
 
 hs.audiodevice.watcher.setCallback(audioDeviceChanged)
-hs.audiodevice.watcher:start()
+hs.audiodevice.watcher.start()
+
+-- handle the case where the target device is already connected at startup / config reload
+audioDeviceChanged()
