@@ -1,9 +1,23 @@
-local TARGET_VOLUME = 15        -- your desired target volume
+local TARGET_VOLUME = 20        -- your desired target volume
 local MAX_ATTEMPTS  = 10        -- number of times to retry to set the volume if the device reports other than desired volume
 local RETRY_DELAY   = 0.2       -- retry delay in seconds
 local DEVICE_NAME   = "airpods" -- matches by "contains" case insensitive
 
+local TARGET_BALANCE    = 0.5    -- 0.0 = left, 0.5 = center, 1.0 = right
+local BALANCE_TOLERANCE = 0.01  -- balance is a float, compare with a tolerance
+
 local lastDeviceName = ""
+
+-- returns true when the balance is centered, or when the device has no balance control
+local function setDeviceBalance(device)
+    local b = device:balance()
+    if b == nil then return true end -- unsupported (common for Bluetooth), nothing to fix
+    if math.abs(b - TARGET_BALANCE) > BALANCE_TOLERANCE then
+        device:setBalance(TARGET_BALANCE)
+        b = device:balance()
+    end
+    return b == nil or math.abs(b - TARGET_BALANCE) <= BALANCE_TOLERANCE
+end
 
 -- round the volume read from device, device returns volume as floating point number which may have typical "rounding issues"
 local function round(num, numDecimalPlaces)
@@ -11,16 +25,21 @@ local function round(num, numDecimalPlaces)
     return math.floor(num * mult + 0.5) / mult
 end
 
--- set device volume to target volume or less if it initially reports less that the target level
 local function setDeviceVolume(device, target)
-    local actual = round(device:volume(), 0)
+    local current = device:volume()
+    if current == nil then
+        return nil -- device not responding (disconnecting or not ready yet)
+    end
+
+    local actual = round(current, 0)
     if actual <= target then
         device:setVolume(actual)
     else
         device:setVolume(target)
     end
 
-    return round(device:volume(), 0)
+    local after = device:volume()
+    return after and round(after, 0) or nil
 end
 
 local function enforceVolume(attemptsLeft)
@@ -42,21 +61,35 @@ local function enforceVolume(attemptsLeft)
     end
 
     local attempt = MAX_ATTEMPTS + 1 - attemptsLeft
+    -- center balance first so the master volume is applied evenly
+    local balanceOk = setDeviceBalance(device)
     local volume = setDeviceVolume(device, TARGET_VOLUME)
 
-    if volume <= TARGET_VOLUME then
-        print("Success: volume locked at " .. volume .. " after " .. attempt .. " attempt(s)")
+    if volume == nil then
+        print("Attempt " .. attempt .. ": device did not report a volume")
+        if attemptsLeft > 1 then
+            -- next attempt re-checks the default device and stops if it is no longer a target
+            hs.timer.doAfter(RETRY_DELAY, function() enforceVolume(attemptsLeft - 1) end)
+        else
+            print("Final attempt done, device never reported a volume")
+        end
+        return
+    end
+
+    if volume <= TARGET_VOLUME and balanceOk then
+        print("Success: volume locked at " .. volume .. ", balance centered after " .. attempt .. " attempt(s)")
         hs.alert.show(name .. " connected, volume set to " .. volume)
         return
     end
 
-    print("Attempt " .. attempt .. ": tried " .. TARGET_VOLUME .. ", actual " .. volume)
+    print("Attempt " .. attempt .. ": tried " .. TARGET_VOLUME .. ", actual " .. volume .. ", balance ok: " .. tostring(balanceOk))
 
     if attemptsLeft > 1 then
         hs.timer.doAfter(RETRY_DELAY, function() enforceVolume(attemptsLeft - 1) end)
     else
-        print("Final attempt done, volume is " .. volume)
-        hs.alert.show(name .. " connected, volume targetting to " .. TARGET_VOLUME .. " did not succeed. Current volume " .. volume)
+        print("Final attempt done, volume is " .. volume .. ", balance ok: " .. tostring(balanceOk))
+        hs.alert.show(name .. " connected, volume targetting to " .. TARGET_VOLUME .. " did not succeed. Current volume " .. volume
+            .. (balanceOk and "" or ", balance could not be centered"))
     end
 end
 
