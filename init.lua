@@ -5,6 +5,7 @@ When a device whose name contains DEVICE_NAME becomes the default output (connec
   * volume is capped to TARGET_VOLUME (only at connect, so later manual changes stick)
   * balance is centered, and drift is corrected for GUARD_DURATION seconds (at most MAX_CORRECTIONS
     times); after that window, manual balance changes are left alone
+    Drift correction (and its MAX_CORRECTIONS budget) only starts once initial enforcement finishes.
 Waking / unlocking with the same device still connected changes nothing. The wake hook only catches
 a device change that happened during sleep without a default-output event.
 
@@ -42,7 +43,7 @@ local lastDeviceUID   = nil
 local pendingLogTasks = {}        -- keep logger tasks referenced until they finish
 
 -- Per-connection state: one table per target-device connection, nil when no target is connected.
--- Fields: uid, balanceSeen, balanceUnsupported, alertShown, corrections, guarded,
+-- Fields: uid, balanceSeen, balanceUnsupported, alertShown, corrections, guarded, enforcing,
 --         watchedDevice, retryTimer, debounceTimer, guardTimer
 local conn = nil
 
@@ -135,13 +136,13 @@ end
 -- Initial enforcement. Returns "ok", "pending" or "unsupported".
 -- A nil reading means "not ready yet" until the final attempt; only a device that never
 -- reported a number during this connection's enforcement window is treated as unsupported.
-local function checkBalance(c, device, isFinal)
+local function checkBalance(c, device, name, isFinal)
     if c.balanceUnsupported then return "unsupported" end
     local b = device:balance()
     if b == nil then
         if c.balanceSeen or not isFinal then return "pending" end
         c.balanceUnsupported = true
-        log("Balance never reported by the device, treating as unsupported for this connection")
+        log("Balance never reported by " .. name .. ", treating as unsupported for this connection")
         return "unsupported"
     end
     c.balanceSeen = true
@@ -211,7 +212,8 @@ local function startGuard(c, device)
         stopTimer(c.debounceTimer)
         c.debounceTimer = hs.timer.doAfter(WATCH_DEBOUNCE, safe("watcher debounce", function()
             c.debounceTimer = nil
-            if c.guarded and c.watchedDevice then recenterBalance(c, c.watchedDevice, "Watcher") end
+            -- events caused by initial enforcement are ignored; it verifies its own changes
+            if c.guarded and not c.enforcing and c.watchedDevice then recenterBalance(c, c.watchedDevice, "Watcher") end
         end))
     end))
     device:watcherStart()
@@ -234,8 +236,10 @@ local function settleCheck(c, index)
     local device = currentTargetDevice()
     if not device or device:uid() ~= c.uid then return end
 
-    if not c.balanceUnsupported and not recenterBalance(c, device, "Settle check " .. index) and c.guarded then
-        log("Settle check " .. index .. ": balance ok")
+    if not c.balanceUnsupported then
+        local corrected = recenterBalance(c, device, "Settle check " .. index)
+        if not c.guarded then return end -- correction cap reached, guard ended
+        if not corrected then log("Settle check " .. index .. ": balance ok") end
     end
 
     if index < #SETTLE_CHECKS then
@@ -248,24 +252,43 @@ local function startSettleChecks(c)
     schedule(c, SETTLE_CHECKS[1], "settle check", function() settleCheck(c, 1) end)
 end
 
+-- both end paths of enforce: hand over to drift correction (watcher + settle checks)
+local function finishEnforcement(c)
+    c.enforcing = false
+    startSettleChecks(c)
+end
+
 local function enforce(c, attempt, stable)
-    local device, name = currentTargetDevice()
-    if not device then return end
-
-    local uid = device:uid()
-    if uid == nil then
-        log("Warning: device uid is nil (disconnecting?), stopping enforcement")
-        return
-    end
-    if uid ~= c.uid then
-        log("Default device changed during enforcement, stopping")
-        return
-    end
-
     local isFinal = attempt >= MAX_ATTEMPTS
 
+    -- A nil device, name or uid can be a brief bad read during the Bluetooth handshake.
+    -- Count it as a failed pass and retry, so enforcement always ends through finishEnforcement
+    -- (otherwise c.enforcing stays set and the watcher ignores drift for the whole window).
+    -- If the device really went away, its device-change event ends this connection and its timers.
+    local function badRead(reason)
+        log("Attempt " .. attempt .. ": " .. reason)
+        if isFinal then
+            log("Final attempt done, device never read back cleanly")
+            finishEnforcement(c)
+        else
+            schedule(c, retryDelay(attempt), "enforce", function() enforce(c, attempt + 1, 0) end)
+        end
+    end
+
+    local device, name = currentTargetDevice()
+    if not device then return badRead("no readable target device as default output") end
+
+    local uid = device:uid()
+    if uid == nil then return badRead("device uid is nil") end
+    if uid ~= c.uid then
+        -- a different target device is now default; its device-change event starts a new connection
+        log("Default device changed during enforcement, stopping")
+        c.enforcing = false
+        return
+    end
+
     -- center balance first so the master volume is applied evenly
-    local balanceState = checkBalance(c, device, isFinal)
+    local balanceState = checkBalance(c, device, name, isFinal)
     local volume = setDeviceVolume(device, TARGET_VOLUME)
     local volumeOk = volume ~= nil and volume <= TARGET_VOLUME + 0.5
     local balanceOk = balanceState ~= "pending"
@@ -277,13 +300,15 @@ local function enforce(c, attempt, stable)
         attempt, tostring(shownVolume), balanceState, stable, STABLE_PASSES))
 
     if stable >= STABLE_PASSES or (isFinal and volumeOk and balanceOk) then
-        log("Success: volume locked at " .. shownVolume .. ", balance " .. balanceState .. " after " .. attempt .. " attempt(s)")
+        -- a volume of exactly target + 0.5 passes but would display rounded up
+        local lockedVolume = math.min(roundInt(volume), TARGET_VOLUME)
+        log("Success: volume locked at " .. lockedVolume .. ", balance " .. balanceState .. " after " .. attempt .. " attempt(s)")
         if not c.alertShown then
             c.alertShown = true
-            hs.alert.show(name .. " connected, volume set to " .. shownVolume
+            hs.alert.show(name .. " connected, volume set to " .. lockedVolume
                 .. (balanceState == "unsupported" and ", balance not adjustable" or ""))
         end
-        startSettleChecks(c)
+        finishEnforcement(c)
         return
     end
 
@@ -295,7 +320,7 @@ local function enforce(c, attempt, stable)
                 .. tostring(shownVolume) .. (balanceOk and "" or ", balance could not be centered"))
         end
         -- keep checking balance for the rest of the guard window
-        startSettleChecks(c)
+        finishEnforcement(c)
         return
     end
 
@@ -322,6 +347,7 @@ local function startConnection(device, uid)
         alertShown         = false,
         corrections        = 0,
         guarded            = false,
+        enforcing          = true,
     }
     startGuard(conn, device)
     enforce(conn, 1, 0)
