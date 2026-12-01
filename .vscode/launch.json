@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:airvol}/native",
+      "name": "Debug airvol (native)",
+      "target": "airvol",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug airvol (native)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:airvol}/native",
+      "name": "Release airvol (native)",
+      "target": "airvol",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release airvol (native)"
+    }
+  ]
+}

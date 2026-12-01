@@ -1,12 +1,14 @@
-# Description
+# airvol
 
-Hammerspoon script to set AirPods intial volume to desired level (or lower) instead of default level 50.0 that macos / macbooks set.
+airvol is a small native macOS background agent that sets AirPods to a safe starting volume (20 by default) when they connect, instead of the 50 that macOS often picks, and keeps the left/right balance centered.
 
 ## Important
 
-Please test with your devices carefully with proper volume levels. This script is provided as is without any warranty or guarantee to work with your devices. Use at your own risk.
+Please test with your devices carefully with proper volume levels. This software is provided as is without any warranty or guarantee to work with your devices. Use at your own risk.
 
-## Issue with Macbooks
+## The problem
+
+### Issue with Macbooks
 
 Macbook Air / Pro sets the initial volume level 50.0 for AirPods Pro 2 and 3 / Max (that's what I have, maybe also with other AirPods).
 This could potentially lead to hearing damage especially with young kids if parents are not monitoring the levels when setting up the devices for their kids.
@@ -19,27 +21,115 @@ This could potentially lead to hearing damage especially with young kids if pare
 4. See that volume is set to 50, slider position is in the middle
    - Sometimes the volume is set properly to other than 50, but most of the times for me it is set to 50.0.
 
-See also example [console.log](https://github.com/tpaananen/airvol/blob/main/console.log) how Macbook behaves when AirPods connect as default device.
+See also example [console.log](console.log) how Macbook behaves when AirPods connect as default device.
 
 ### Workaround
 
 Since Apple is refusing to fix this years old major issue (I have personally reported this multiple times), we are forced to work around the issue by using 3rd party tools.
 If you are seeing this issue with your devices, please report the issue via [Apple's feedback channels](https://www.apple.com/feedback/). If more people report, maybe they begin to respect people's hearing and physical well-being.
 
-[init.lua](https://github.com/tpaananen/airvol/blob/main/init.lua) tries to force the initial volume level to your desired level using retries if it detects that the call to set the volume is not respected by macos / Macbook. If the initial volume level reported by the device is less than the desired level, then that level is tried to be respected.
+## How it works
 
-## Installation
+When a device whose name contains "airpods" becomes the default output:
 
-- Install Hammerspoon for macos, see instructions in their repository: <https://github.com/Hammerspoon/hammerspoon>.
-If you want Hammerspoon to start when you login, you need to set that also manually.
-- Save [init.lua](https://github.com/tpaananen/airvol/blob/main/init.lua) file to `~/.hammerspoon/init.lua`
-- Review the script mentioned above
-  - Check and set desired initial volume level in init.lua file! You can adjust the other parameters also if needed. 
-- Start Hammerspoon and load the script.
+- The volume is lowered to the target if it is higher. A quieter starting level is kept. This happens only at connect, so later manual changes stick.
+- macOS often ignores or reverts the first change, so airvol re-checks with increasing delays (up to 10 attempts, about 10 s) and only declares success after two good checks in a row.
+- The balance is centered and kept centered for 30 s after connect (macOS sometimes restores an old value), with at most 5 corrections. After that, manual balance changes are left alone.
+- Waking or unlocking the Mac with the same AirPods still connected changes nothing.
+- A notification shows the result.
 
-You can monitor the behavior of the script by looking at the console output of Hammerspoon. Open console from Hammerspoon menu icon -> `Console...`
+It uses CoreAudio directly and runs as a per-user LaunchAgent. No third-party software is needed.
 
-The script will "notify" you by putting out a soft alert that the volume has been set when it's set and the same for total failure.
+## Install
+
+Requirements: macOS 14 or later and the Swift toolchain. The Command Line Tools are enough:
+
+```sh
+xcode-select --install
+```
+
+Then:
+
+```sh
+git clone https://github.com/tpaananen/airvol.git
+cd airvol
+./install.sh                # runs tests, builds, installs and starts the agent
+```
+
+The installer copies the binary to `~/Library/Application Support/airvol/` and the agent definition to `~/Library/LaunchAgents/com.airvol.agent.plist`. The agent starts at login and is restarted if it stops.
+
+| Command | What it does |
+| --- | --- |
+| `./install.sh --volume 15` | Sets the target volume, then installs |
+| `./install.sh --skip-tests` | Installs without running the test suite |
+| `./install.sh --status` | Shows the agent state and the current output device |
+| `./install.sh --uninstall` | Stops and removes airvol (settings are kept) |
+| `./install.sh --uninstall --purge` | Also deletes the settings |
+
+Re-run `./install.sh` after pulling updates.
+
+## Configuration
+
+Settings are read from the `com.airvol` defaults domain when the agent starts:
+
+```sh
+defaults write com.airvol targetVolume -int 15
+launchctl kickstart -k gui/$(id -u)/com.airvol.agent   # restart to apply
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `targetVolume` | int | 20 | Volume cap at connect (0–100) |
+| `deviceName` | string | airpods | Case-insensitive part of the device name to act on |
+| `maxAttempts` | int | 10 | Enforcement checks before giving up |
+| `retryDelay` | float | 0.2 | First retry delay in seconds, doubles each attempt |
+| `maxRetryDelay` | float | 1.5 | Upper limit for the retry delay |
+| `stablePasses` | int | 2 | Good checks in a row required for success |
+| `targetBalance` | float | 0.5 | 0.0 = left, 0.5 = center, 1.0 = right |
+| `balanceTolerance` | float | 0.01 | Allowed balance difference |
+| `guardDuration` | float | 30 | Seconds after connect during which balance drift is corrected |
+| `maxCorrections` | int | 5 | Balance corrections per connection |
+| `settleChecks` | array | 1, 3, 8 | Seconds after success to re-check the balance |
+| `watchDebounce` | float | 0.3 | Seconds to let device events settle before re-checking |
+
+Invalid settings stop the agent with an error in the log. `defaults delete com.airvol <key>` restores a default.
+
+## Logs
+
+airvol writes to the macOS unified log under the subsystem `com.airvol`. Use the full path `/usr/bin/log`: in zsh, plain `log` is a shell builtin.
+
+```sh
+# follow live
+/usr/bin/log stream --style compact --predicate 'subsystem == "com.airvol"'
+
+# last hour
+/usr/bin/log show --last 1h --style compact --predicate 'subsystem == "com.airvol"'
+```
+
+In Console.app, search for `subsystem:com.airvol` and press Start streaming. The log includes device names.
+
+## Development
+
+The Swift package lives in [native/](native/):
+
+| Path | Contents |
+| --- | --- |
+| `Sources/AirvolCore/Rules.swift` | Pure decision functions: retry delays, balance and volume decisions, device-change handling |
+| `Sources/AirvolCore/VolumeGuard.swift` | Per-connection state; applies what `Rules` decides |
+| `Sources/AirvolCore/Ports.swift` | Protocols for audio, timers, logging and notifications |
+| `Sources/airvol/` | CoreAudio, dispatch, unified-log and notification adapters, and `main.swift` |
+| `Tests/AirvolCoreTests/` | Swift Testing tests with a fake audio system and a virtual clock |
+
+```sh
+cd native
+make test      # run the tests (adds the Swift Testing paths needed with Command Line Tools only)
+make run       # run in the foreground, logs printed to the terminal
+make status    # print the current output device, volume and balance
+```
+
+## Hammerspoon alternative
+
+The original [Hammerspoon](https://www.hammerspoon.org) script is kept in [hammerspoon/](hammerspoon/). Run only one of the two at a time, otherwise both adjust the volume at once.
 
 ## Credits
 
