@@ -58,13 +58,13 @@ cd airvol
 
 The installer copies the binary to `~/Library/Application Support/airvol/` and the agent definition to `~/Library/LaunchAgents/com.airvol.agent.plist`. The agent starts at login and is restarted if it stops.
 
-| Command | What it does |
-| --- | --- |
-| `./install.sh --volume 15` | Sets the target volume, then installs |
-| `./install.sh --skip-tests` | Installs without running the test suite |
-| `./install.sh --status` | Shows the agent state and the current output device |
-| `./install.sh --uninstall` | Stops and removes airvol (settings are kept) |
-| `./install.sh --uninstall --purge` | Also deletes the settings |
+| Command                            | What it does                                        |
+| ---------------------------------- | --------------------------------------------------- |
+| `./install.sh --volume 15`         | Sets the target volume, then installs               |
+| `./install.sh --skip-tests`        | Installs without running the test suite             |
+| `./install.sh --status`            | Shows the agent state and the current output device |
+| `./install.sh --uninstall`         | Stops and removes airvol (settings are kept)        |
+| `./install.sh --uninstall --purge` | Also deletes the settings                           |
 
 Re-run `./install.sh` after pulling updates.
 
@@ -77,20 +77,20 @@ defaults write com.airvol targetVolume -int 15
 launchctl kickstart -k gui/$(id -u)/com.airvol.agent   # restart to apply
 ```
 
-| Key | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `targetVolume` | int | 20 | Volume cap at connect (0–100) |
-| `deviceName` | string | airpods | Case-insensitive part of the device name to act on |
-| `maxAttempts` | int | 10 | Enforcement checks before giving up |
-| `retryDelay` | float | 0.2 | First retry delay in seconds, doubles each attempt |
-| `maxRetryDelay` | float | 1.5 | Upper limit for the retry delay |
-| `stablePasses` | int | 2 | Good checks in a row required for success |
-| `targetBalance` | float | 0.5 | 0.0 = left, 0.5 = center, 1.0 = right |
-| `balanceTolerance` | float | 0.01 | Allowed balance difference (0.0 up to, not including, 0.5) |
-| `guardDuration` | float | 30 | Seconds after connect during which balance drift is corrected |
-| `maxCorrections` | int | 5 | Balance corrections per connection (0 or more) |
-| `settleChecks` | array | 1, 3, 8 | Seconds after success to re-check the balance |
-| `watchDebounce` | float | 0.3 | Seconds to let device events settle before re-checking (0 or more) |
+| Key                | Type   | Default | Meaning                                                            |
+| ------------------ | ------ | ------- | ------------------------------------------------------------------ |
+| `targetVolume`     | int    | 20      | Volume cap at connect (0–100)                                      |
+| `deviceName`       | string | airpods | Case-insensitive part of the device name to act on                 |
+| `maxAttempts`      | int    | 10      | Enforcement checks before giving up                                |
+| `retryDelay`       | float  | 0.2     | First retry delay in seconds, doubles each attempt                 |
+| `maxRetryDelay`    | float  | 1.5     | Upper limit for the retry delay                                    |
+| `stablePasses`     | int    | 2       | Good checks in a row required for success                          |
+| `targetBalance`    | float  | 0.5     | 0.0 = left, 0.5 = center, 1.0 = right                              |
+| `balanceTolerance` | float  | 0.01    | Allowed balance difference (0.0 up to, not including, 0.5)         |
+| `guardDuration`    | float  | 30      | Seconds after connect during which balance drift is corrected      |
+| `maxCorrections`   | int    | 5       | Balance corrections per connection (0 or more)                     |
+| `settleChecks`     | array  | 1, 3, 8 | Seconds after success to re-check the balance                      |
+| `watchDebounce`    | float  | 0.3     | Seconds to let device events settle before re-checking (0 or more) |
 
 Use the type shown in the table (`-int`, `-float`, `-string` or `-array`); a value stored with the wrong type counts as invalid. With invalid settings the agent logs each problem and stays idle without changing the volume. Fix the setting, or restore its default with `defaults delete com.airvol <key>`, then restart the agent with the `launchctl kickstart` command above.
 
@@ -112,13 +112,13 @@ In Console.app, search for `subsystem:com.airvol` and press Start streaming. The
 
 The Swift package lives in [native/](native/):
 
-| Path | Contents |
-| --- | --- |
-| `Sources/AirvolCore/Rules.swift` | Pure decision functions: retry delays, balance, ear-matching and volume decisions, device-change handling |
-| `Sources/AirvolCore/VolumeGuard.swift` | Per-connection state; applies what `Rules` decides |
-| `Sources/AirvolCore/Ports.swift` | Protocols for audio, timers, logging and notifications |
-| `Sources/airvol/` | CoreAudio, dispatch, unified-log and notification adapters, and `main.swift` |
-| `Tests/AirvolCoreTests/` | Swift Testing tests with a fake audio system and a virtual clock |
+| Path                                   | Contents                                                                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Sources/AirvolCore/Rules.swift`       | Pure decision functions: retry delays, balance, ear-matching and volume decisions, device-change handling |
+| `Sources/AirvolCore/VolumeGuard.swift` | Per-connection state; applies what `Rules` decides                                                        |
+| `Sources/AirvolCore/Ports.swift`       | Protocols for audio, timers, logging and notifications                                                    |
+| `Sources/airvol/`                      | CoreAudio, dispatch, unified-log and notification adapters, and `main.swift`                              |
+| `Tests/AirvolCoreTests/`               | Swift Testing tests with a fake audio system and a virtual clock                                          |
 
 ```sh
 cd native
@@ -126,11 +126,3 @@ make test      # run the tests (adds the Swift Testing paths needed with Command
 make run       # run in the foreground, logs printed to the terminal
 make status    # print the current output device, volume, balance and per-ear volumes
 ```
-
-## Hammerspoon alternative
-
-The original [Hammerspoon](https://www.hammerspoon.org) script is kept in [hammerspoon/](hammerspoon/). Run only one of the two at a time, otherwise both adjust the volume at once.
-
-## Credits
-
-Originally found from this [Reddit post](https://www.reddit.com/r/MacOS/comments/16wkyvu/comment/n6tli2g) and modified to contain the retry logic etc. when I noticed that the initial set may not succeed.
