@@ -86,13 +86,13 @@ launchctl kickstart -k gui/$(id -u)/com.airvol.agent   # restart to apply
 | `maxRetryDelay` | float | 1.5 | Upper limit for the retry delay |
 | `stablePasses` | int | 2 | Good checks in a row required for success |
 | `targetBalance` | float | 0.5 | 0.0 = left, 0.5 = center, 1.0 = right |
-| `balanceTolerance` | float | 0.01 | Allowed balance difference |
+| `balanceTolerance` | float | 0.01 | Allowed balance difference (0.0 up to, not including, 0.5) |
 | `guardDuration` | float | 30 | Seconds after connect during which balance drift is corrected |
-| `maxCorrections` | int | 5 | Balance corrections per connection |
+| `maxCorrections` | int | 5 | Balance corrections per connection (0 or more) |
 | `settleChecks` | array | 1, 3, 8 | Seconds after success to re-check the balance |
-| `watchDebounce` | float | 0.3 | Seconds to let device events settle before re-checking |
+| `watchDebounce` | float | 0.3 | Seconds to let device events settle before re-checking (0 or more) |
 
-Invalid settings stop the agent with an error in the log. `defaults delete com.airvol <key>` restores a default.
+Use the type shown in the table (`-int`, `-float`, `-string` or `-array`); a value stored with the wrong type counts as invalid. With invalid settings the agent logs each problem and stays idle without changing the volume. Fix the setting, or restore its default with `defaults delete com.airvol <key>`, then restart the agent with the `launchctl kickstart` command above.
 
 ## Logs
 

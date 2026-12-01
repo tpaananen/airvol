@@ -9,9 +9,25 @@ import Testing
         #expect(Rules.retryDelay(attempt: attempt, config: config) == expected)
     }
 
-    @Test func minimumGuardDurationIsEnforcementPlusLastSettleCheck() {
-        // 0.2 + 0.4 + 0.8 + 6 × 1.5 = 10.4 s of retries, then the 8 s settle check
-        #expect(abs(Rules.minimumGuardDuration(config: config) - 18.4) < 1e-9)
+    @Test func minimumGuardDurationCoversEnforcementLastSettleCheckAndMargin() {
+        // 0.2 + 0.4 + 0.8 + 6 × 1.5 = 10.4 s of retries, the 8 s settle check, 0.3 s debounce, 1 s margin
+        #expect(abs(Rules.minimumGuardDuration(config: config) - 19.7) < 1e-9)
+    }
+
+    @Test(arguments: [(1, false), (9, false), (10, true), (11, true)])
+    func finalAttempt(attempt: Int, expected: Bool) {
+        #expect(Rules.isFinalAttempt(attempt, config: config) == expected)
+    }
+
+    @Test(arguments: [(1, RetryStep.retry(after: 0.2)), (9, .retry(after: 1.5)), (10, .giveUp)])
+    func badReadRetriesUntilFinalAttempt(attempt: Int, expected: RetryStep) {
+        #expect(Rules.badReadOutcome(attempt: attempt, config: config) == expected)
+    }
+
+    @Test func settleChecksFollowConfiguredOffsets() {
+        #expect(Rules.nextSettleCheck(index: 0, config: config) == SettleStep(index: 1, delay: 2))
+        #expect(Rules.nextSettleCheck(index: 1, config: config) == SettleStep(index: 2, delay: 5))
+        #expect(Rules.nextSettleCheck(index: 2, config: config) == nil)
     }
 
     @Test(arguments: [("AirPods Pro", true), ("Tommi's AIRPODS Max", true), ("MacBook Pro Speakers", false)])
@@ -111,26 +127,68 @@ import Testing
 
     // MARK: device changes
 
+    static let airpods = DeviceRead(present: true, name: "AirPods Pro", uid: "a")
+    static let speakers = DeviceRead(present: true, name: "Speakers", uid: "b")
+    static let noDevice = DeviceRead(present: false, name: nil, uid: nil)
+
+    func change(_ read: DeviceRead, last: String?, _ event: Event = .defaultOutput, attempt: Int = 1) -> ChangeAction {
+        Rules.deviceChange(read: read, lastUID: last, event: event, rereadAttempt: attempt, config: config)
+    }
+
     @Test func sameDeviceAfterWakeIsIgnored() {
-        #expect(Rules.deviceChange(newUID: "a", lastUID: "a", event: .wake, isTarget: true) == .ignore)
-        #expect(Rules.deviceChange(newUID: "a", lastUID: "a", event: .startup, isTarget: true) == .ignore)
+        #expect(change(Self.airpods, last: "a", .wake) == .ignore)
+        #expect(change(Self.airpods, last: "a", .startup) == .ignore)
     }
 
     @Test func sameDeviceReannouncedRestarts() {
-        #expect(Rules.deviceChange(newUID: "a", lastUID: "a", event: .defaultOutput, isTarget: true)
-                == .restart(reannounced: true))
+        #expect(change(Self.airpods, last: "a") == .restart(reannounced: true))
     }
 
     @Test func newTargetDeviceStarts() {
-        #expect(Rules.deviceChange(newUID: "b", lastUID: "a", event: .defaultOutput, isTarget: true)
-                == .restart(reannounced: false))
+        #expect(change(Self.airpods, last: "b") == .restart(reannounced: false))
     }
 
     @Test func newOtherDeviceOnlyEndsConnection() {
-        #expect(Rules.deviceChange(newUID: "b", lastUID: "a", event: .defaultOutput, isTarget: false)
-                == .end(reannounced: false))
-        #expect(Rules.deviceChange(newUID: nil, lastUID: "a", event: .defaultOutput, isTarget: true)
-                == .end(reannounced: false))
+        #expect(change(Self.speakers, last: "a") == .end(reannounced: false))
+        #expect(change(Self.noDevice, last: "a") == .end(reannounced: false))
+    }
+
+    @Test func missingDeviceTwiceIsNeverReannounced() {
+        #expect(change(Self.noDevice, last: nil) == .end(reannounced: false))
+        #expect(change(Self.noDevice, last: nil, .wake) == .ignore)
+    }
+
+    @Test(arguments: [
+        (DeviceRead(present: true, name: nil, uid: "a"), 1, ChangeAction.reread(after: 0.2)),
+        (DeviceRead(present: true, name: "AirPods Pro", uid: nil), 3, .reread(after: 0.8)),
+        (DeviceRead(present: true, name: nil, uid: nil), 9, .reread(after: 1.5)),
+        (DeviceRead(present: true, name: nil, uid: "a"), 10, .end(reannounced: false)),
+        (DeviceRead(present: true, name: "AirPods Pro", uid: nil), 10, .end(reannounced: false)),
+    ])
+    func uncleanReadIsRetriedUntilFinalAttempt(read: DeviceRead, attempt: Int, expected: ChangeAction) {
+        #expect(change(read, last: "b", attempt: attempt) == expected)
+    }
+
+    @Test(arguments: [
+        (Self.noDevice, SettleAction.skip),
+        (DeviceRead(present: true, name: nil, uid: "a"), .skip),
+        (DeviceRead(present: true, name: "AirPods Pro", uid: nil), .skip),
+        (DeviceRead(present: true, name: "AirPods Max", uid: "c"), .stop),
+        (Self.speakers, .stop),
+        (Self.airpods, .check),
+    ])
+    func settleActionDependsOnDefaultDevice(read: DeviceRead, expected: SettleAction) {
+        #expect(Rules.settleAction(read: read, connectionUID: "a") == expected)
+    }
+
+    @Test(arguments: [
+        (Event?.none, Event.wake, Event.wake),
+        (.defaultOutput, .wake, .defaultOutput),
+        (.wake, .defaultOutput, .defaultOutput),
+        (.wake, .startup, .startup),
+    ])
+    func pendingDefaultOutputIsNotLost(pending: Event?, new: Event, expected: Event) {
+        #expect(Rules.mergedEvent(pending: pending, new: new) == expected)
     }
 
     // MARK: texts
@@ -140,8 +198,24 @@ import Testing
                 == "AirPods connected, volume set to 20")
         #expect(Rules.successAlert(name: "AirPods", lockedVolume: 20, balance: .unsupported)
                 == "AirPods connected, volume set to 20, balance not adjustable")
-        #expect(Rules.failureAlert(name: "AirPods", target: 20, volume: 50, balance: .pending)
-                == "AirPods connected, volume targeting to 20 did not succeed. Current volume 50, balance could not be centered")
+    }
+
+    @Test func unreadableAlertDoesNotMentionBalance() {
+        #expect(Rules.unreadableAlert(name: "AirPods", target: 20)
+                == "AirPods connected, volume targeting to 20 did not succeed. Device could not be read")
+    }
+
+    // The nil-volume row stays: enforcement can give up with a readable device whose volume never answered.
+    @Test(arguments: [
+        (Double?(50), BalanceState.ok, "AirPods connected, volume targeting to 20 did not succeed. Current volume 50"),
+        (50.0, .pending,
+         "AirPods connected, volume targeting to 20 did not succeed. Current volume 50, balance could not be centered"),
+        (nil, .pending,
+         "AirPods connected, volume targeting to 20 did not succeed. Current volume n/a, balance could not be centered"),
+        (20.0, .pending, "AirPods connected, volume set to 20, balance could not be centered"),
+    ])
+    func failureAlertNamesWhatFailed(volume: Double?, balance: BalanceState, expected: String) {
+        #expect(Rules.failureAlert(name: "AirPods", target: 20, volume: volume, balance: balance) == expected)
     }
 
     @Test(arguments: [(30.0, "30"), (2.5, "2.5")])

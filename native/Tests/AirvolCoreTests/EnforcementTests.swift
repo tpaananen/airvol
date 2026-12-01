@@ -80,6 +80,9 @@ import Testing
 
         #expect(h.log.contains("Final attempt done, device never read back cleanly"))
         #expect(h.guardian.status?.enforcing == false)
+        #expect(h.notifier.messages == [
+            "AirPods Pro connected, volume targeting to 20 did not succeed. Device could not be read",
+        ])
     }
 
     @Test func offCenterBalanceIsCenteredAndVerified() {

@@ -1,0 +1,12 @@
+{
+  "config": {
+    // Paragraphs are kept on one line; tables cannot be wrapped.
+    "MD013": false
+  },
+  // Run without arguments: markdownlint-cli2
+  "globs": ["**/*.md"],
+  // Skips .build/ and .agents/ through .gitignore.
+  "gitignore": true,
+  // A single @AGENTS.md import line, not a document.
+  "ignores": ["CLAUDE.md"]
+}

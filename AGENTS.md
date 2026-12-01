@@ -52,4 +52,11 @@ make run      # run in the foreground; changes the volume of connected AirPods
 ## Docs
 
 - Update `README.md` when behavior, settings, install steps or commands change.
-- Markdown must pass markdownlint: blank lines around headings, lists and code fences, and a language on every fence.
+- Markdown must pass markdownlint: blank lines around headings, lists and code fences, and a language on every fence. Run `markdownlint-cli2` from the repo root; rules are in `.markdownlint-cli2.jsonc` (line length off, `CLAUDE.md` ignored).
+
+## Done when
+
+- `make test` passes.
+- `make build` succeeds.
+- `make status` still reads the current device.
+- `markdownlint-cli2` reports no issues.

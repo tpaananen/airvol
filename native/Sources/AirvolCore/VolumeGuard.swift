@@ -15,6 +15,8 @@ public final class VolumeGuard {
     /// State for one connection of a target device.
     final class Connection {
         let uid: String
+        /// Name at connect; used in alerts when the device cannot be read later.
+        let name: String
         var balanceSeen = false
         var balanceUnsupported = false
         var alertShown = false
@@ -30,8 +32,9 @@ public final class VolumeGuard {
         var debounceTimer: Cancellable?
         var guardTimer: Cancellable?
 
-        init(uid: String) {
+        init(uid: String, name: String) {
             self.uid = uid
+            self.name = name
         }
     }
 
@@ -47,6 +50,9 @@ public final class VolumeGuard {
     private let notifier: Notifier
     private var lastDeviceUID: String?
     private var connection: Connection?
+    /// Pending re-read of a default device that answered only partly, and the event it handles.
+    private var rereadTimer: Cancellable?
+    private var rereadEvent: Event?
 
     public init(config: Config, audio: AudioSystem, scheduler: Scheduler, log: LogSink, notifier: Notifier) {
         self.config = config
@@ -64,22 +70,34 @@ public final class VolumeGuard {
 
     /// Entry point: call on default-output change, wake/unlock and startup.
     public func defaultOutputChanged(_ event: Event) {
-        let device = audio.defaultOutputDevice()
-        let uid = device.flatMap(audio.uid)
-        let name = device.flatMap(audio.name) ?? "nil"
-        let isTarget = Rules.isTarget(name: name, match: config.deviceName)
+        let merged = Rules.mergedEvent(pending: rereadEvent, new: event)
+        cancelReread()
+        checkDefaultOutput(merged, attempt: 1)
+    }
 
-        let action = Rules.deviceChange(newUID: uid, lastUID: lastDeviceUID, event: event, isTarget: isTarget)
-        switch action {
+    private func checkDefaultOutput(_ event: Event, attempt: Int) {
+        let (device, read) = readDefaultOutput()
+        let name = read.name ?? "nil"
+
+        switch Rules.deviceChange(read: read, lastUID: lastDeviceUID, event: event, rereadAttempt: attempt, config: config) {
         case .ignore:
             return
+        case .reread(let delay):
+            // lastDeviceUID stays unchanged, so the re-read is compared against the previous device
+            log("Warning: device name or uid unreadable, retrying")
+            rereadEvent = event
+            rereadTimer = scheduler.after(delay) {
+                self.rereadTimer = nil
+                self.rereadEvent = nil
+                self.checkDefaultOutput(event, attempt: attempt + 1)
+            }
         case .end(let reannounced):
-            noteChange(name: name, event: event, reannounced: reannounced, uid: uid)
+            noteChange(name: name, event: event, reannounced: reannounced, uid: read.uid)
             endConnection()
         case .restart(let reannounced):
-            noteChange(name: name, event: event, reannounced: reannounced, uid: uid)
+            noteChange(name: name, event: event, reannounced: reannounced, uid: read.uid)
             endConnection()
-            if let device, let uid { startConnection(device: device, uid: uid) }
+            if let device, let uid = read.uid { startConnection(device: device, uid: uid, name: name) }
         }
     }
 
@@ -97,8 +115,8 @@ public final class VolumeGuard {
         }
     }
 
-    private func startConnection(device: DeviceID, uid: String) {
-        let c = Connection(uid: uid)
+    private func startConnection(device: DeviceID, uid: String, name: String) {
+        let c = Connection(uid: uid, name: name)
         connection = c
         startGuard(c, device: device)
         enforce(c, attempt: 1, stable: 0)
@@ -115,7 +133,7 @@ public final class VolumeGuard {
     // MARK: enforcement
 
     private func enforce(_ c: Connection, attempt: Int, stable: Int) {
-        let isFinal = attempt >= config.maxAttempts
+        let isFinal = Rules.isFinalAttempt(attempt, config: config)
 
         // A nil device, name or uid can be a brief bad read during the Bluetooth handshake.
         guard let target = currentTargetDevice() else {
@@ -157,11 +175,12 @@ public final class VolumeGuard {
     /// If the device really went away, its change event ends the connection and its timers.
     private func badRead(_ c: Connection, attempt: Int, reason: String) {
         log("Attempt \(attempt): \(reason)")
-        if attempt >= config.maxAttempts {
+        switch Rules.badReadOutcome(attempt: attempt, config: config) {
+        case .giveUp:
             log("Final attempt done, device never read back cleanly")
+            alertOnce(c, Rules.unreadableAlert(name: c.name, target: config.targetVolume))
             finishEnforcement(c)
-        } else {
-            let delay = Rules.retryDelay(attempt: attempt, config: config)
+        case .retry(let delay):
             schedule(c, after: delay) { self.enforce(c, attempt: attempt + 1, stable: 0) }
         }
     }
@@ -243,21 +262,28 @@ public final class VolumeGuard {
     }
 
     /// Balance-only re-checks after success; volume is left alone so manual changes stick.
+    /// A failed read skips only this check; a different readable device ends the checks.
     private func settleCheck(_ c: Connection, index: Int) {
         guard c.guarded else { return }
-        guard let target = currentTargetDevice(), audio.uid(target.device) == c.uid else { return }
+        let label = "Settle check \(index + 1)"
+        let (device, read) = readDefaultOutput()
 
-        if !c.balanceUnsupported {
-            let label = "Settle check \(index + 1)"
-            let corrected = recenterBalance(c, device: target.device, reason: label)
-            guard c.guarded else { return } // correction limit reached, guard ended
-            if !corrected { log("\(label): balance ok") }
+        switch Rules.settleAction(read: read, connectionUID: c.uid) {
+        case .stop:
+            log("\(label): default output changed, stopped")
+            return
+        case .skip:
+            log("\(label): device not readable, skipped")
+        case .check:
+            if let device, !c.balanceUnsupported {
+                let corrected = recenterBalance(c, device: device, reason: label)
+                guard c.guarded else { return } // correction limit reached, guard ended
+                if !corrected { log("\(label): balance ok") }
+            }
         }
 
-        let next = index + 1
-        if next < config.settleChecks.count {
-            let delay = config.settleChecks[next] - config.settleChecks[index]
-            schedule(c, after: delay) { self.settleCheck(c, index: next) }
+        if let next = Rules.nextSettleCheck(index: index, config: config) {
+            schedule(c, after: next.delay) { self.settleCheck(c, index: next.index) }
         }
     }
 
@@ -300,6 +326,18 @@ public final class VolumeGuard {
             return nil
         }
         return Target(device: device, name: name)
+    }
+
+    private func readDefaultOutput() -> (device: DeviceID?, read: DeviceRead) {
+        let device = audio.defaultOutputDevice()
+        let read = DeviceRead(present: device != nil, name: device.flatMap(audio.name), uid: device.flatMap(audio.uid))
+        return (device, read)
+    }
+
+    private func cancelReread() {
+        rereadTimer?.cancel()
+        rereadTimer = nil
+        rereadEvent = nil
     }
 
     /// Keeps a single pending retry/settle timer per connection.

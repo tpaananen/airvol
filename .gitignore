@@ -8,3 +8,6 @@ DerivedData/
 
 # macOS
 .DS_Store
+
+# Agent working files
+.agents/

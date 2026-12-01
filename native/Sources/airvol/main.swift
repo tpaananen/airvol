@@ -63,23 +63,38 @@ default:
     exit(64) // EX_USAGE
 }
 
-let problems = config.problems()
-guard problems.isEmpty else {
-    FileHandle.standardError.write(Data(("Invalid settings:\n  " + problems.joined(separator: "\n  ") + "\n").utf8))
-    exit(78) // EX_CONFIG
+/// Objects that must live as long as the process.
+struct Running {
+    let volumeGuard: VolumeGuard
+    let defaultOutputListener: Cancellable
+    let wakeObserver: WakeObserver
+}
+
+func start(config: Config, log: LogSink) -> Running {
+    let volumeGuard = VolumeGuard(config: config, audio: audio, scheduler: DispatchScheduler(queue: queue),
+                                  log: log, notifier: ScriptNotifier(queue: queue))
+    let running = Running(
+        volumeGuard: volumeGuard,
+        defaultOutputListener: audio.observeDefaultOutput { volumeGuard.defaultOutputChanged(.defaultOutput) },
+        wakeObserver: WakeObserver(queue: queue) { volumeGuard.defaultOutputChanged(.wake) })
+
+    log.log("Started, target volume \(config.targetVolume), device match \"\(config.deviceName)\"")
+    // handle a target device that is already connected at startup
+    queue.async { volumeGuard.defaultOutputChanged(.startup) }
+    return running
 }
 
 let log = UnifiedLog(echo: isatty(STDOUT_FILENO) != 0)
-let volumeGuard = VolumeGuard(config: config, audio: audio, scheduler: DispatchScheduler(queue: queue),
-                              log: log, notifier: ScriptNotifier(queue: queue))
-
-// Kept in globals so they live as long as the process.
-let defaultOutputListener = audio.observeDefaultOutput { volumeGuard.defaultOutputChanged(.defaultOutput) }
-let wakeObserver = WakeObserver(queue: queue) { volumeGuard.defaultOutputChanged(.wake) }
 let signalSources = exitOnSignals()
+let problems = config.problems()
+var running: Running?
 
-log.log("Started, target volume \(config.targetVolume), device match \"\(config.deviceName)\"")
-// handle a target device that is already connected at startup
-queue.async { volumeGuard.defaultOutputChanged(.startup) }
+if problems.isEmpty {
+    running = start(config: config, log: log)
+} else {
+    // Idle instead of exiting: with KeepAlive, an exit would make launchd restart the agent in a loop.
+    for problem in problems { log.log("Invalid settings: \(problem)") }
+    log.log("Not started. Fix the settings, then restart: launchctl kickstart -k gui/$(id -u)/com.airvol.agent")
+}
 
 RunLoop.main.run()

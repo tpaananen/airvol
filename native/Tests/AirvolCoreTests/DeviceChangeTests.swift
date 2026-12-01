@@ -84,6 +84,48 @@ import Testing
         #expect(h.airpods.volume == 20)
     }
 
+    @Test func unreadableNameAtConnectIsReadAgain() {
+        let h = Harness()
+        let airpods = FakeDevice(name: "AirPods Pro", uid: "airpods-1", volume: 50, balance: 0.5)
+        airpods.unreadable = true
+        h.audio.add(Harness.airpods, airpods)
+        _ = h.scheduler.after(0.1) { airpods.unreadable = false }
+
+        h.switchDefault(to: Harness.airpods)
+        #expect(h.log.contains("Warning: device name or uid unreadable, retrying"))
+        #expect(h.guardian.status == nil)
+
+        h.scheduler.advance(by: 1)
+        #expect(h.log.contains("Device changed: AirPods Pro (default output)"))
+        #expect(airpods.volume == 20)
+    }
+
+    @Test func deviceChangeCancelsPendingReread() {
+        let h = Harness()
+        h.audio.add(Harness.airpods, FakeDevice(name: "AirPods Pro", uid: "airpods-1", volume: 50, balance: 0.5))
+        h.airpods.unreadable = true
+        h.switchDefault(to: Harness.airpods)
+
+        h.switchDefault(to: Harness.speakers)
+        #expect(h.scheduler.pendingCount == 0)
+    }
+
+    @Test func wakeDuringRereadKeepsPendingReannounce() {
+        let h = Harness()
+        h.connectAirPods(volume: 50)
+        h.scheduler.advance(by: 31)
+        h.airpods.volume = 50 // quick Bluetooth drop: macOS resets to 50
+        h.airpods.unreadable = true
+
+        h.switchDefault(to: Harness.airpods) // re-read pending as .defaultOutput
+        h.guardian.defaultOutputChanged(.wake)
+        h.airpods.unreadable = false
+        h.scheduler.advance(by: 1)
+
+        #expect(h.log.contains("Default output re-announced: AirPods Pro"))
+        #expect(h.airpods.volume == 20)
+    }
+
     @Test func startupWithoutOutputDeviceDoesNothing() {
         let h = Harness()
         h.guardian.defaultOutputChanged(.startup)
