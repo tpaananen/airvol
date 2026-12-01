@@ -52,6 +52,21 @@ public enum DriftAction: Equatable {
     case giveUp(at: Double)
 }
 
+/// The ear whose level the other ear is set to.
+public enum Ear: String, Equatable {
+    case left, right
+    /// Both or neither ear changed, or there is no earlier reading.
+    case quieter
+}
+
+/// How to correct balance drift inside the guard window.
+public enum EarMatch: Equatable {
+    /// Set both ears to `level`, the level of the `follow` ear.
+    case match(level: Double, follow: Ear)
+    /// Per-ear volumes are unavailable; set the balance to the target.
+    case recenter
+}
+
 /// How to react to a device check.
 public enum ChangeAction: Equatable {
     case ignore
@@ -184,6 +199,48 @@ public enum Rules {
     public static func driftAction(reading: Double?, corrections: Int, config: Config) -> DriftAction {
         guard let balance = reading, !isCentered(balance, config: config) else { return .none }
         return corrections >= config.maxCorrections ? .giveUp(at: balance) : .recenter(from: balance)
+    }
+
+    /// Smallest per-ear difference, on the 0–100 scale, that counts as a change.
+    static let earChangeThreshold = 0.5
+
+    /// Ear matches allowed from an unchanged reading. macOS often ignores the first set, so one
+    /// ineffective match is retried before falling back to centering the balance.
+    static let maxIneffectiveMatches = 2
+
+    /// Sets the other ear to the level of the ear that changed since `previous`. When that is
+    /// unclear, both ears get the quieter level, so a correction never raises the volume.
+    /// `repeats` counts earlier matches that left the reading unchanged; after
+    /// `maxIneffectiveMatches` of them the per-ear writes are treated as ineffective.
+    public static func earMatch(previous: ChannelVolumes?, current: ChannelVolumes?, repeats: Int = 0) -> EarMatch {
+        guard let current, repeats < maxIneffectiveMatches else { return .recenter }
+        switch changedEar(previous: previous, current: current) {
+        case .left: return .match(level: current.left, follow: .left)
+        case .right: return .match(level: current.right, follow: .right)
+        case .quieter: return .match(level: min(current.left, current.right), follow: .quieter)
+        }
+    }
+
+    /// Counts consecutive ear matches that started from the same reading, meaning the
+    /// previous match did not reach the device.
+    public static func matchRepeats(lastAttempt: ChannelVolumes?, current: ChannelVolumes?, previousRepeats: Int) -> Int {
+        guard let lastAttempt, let current, isSame(lastAttempt, current) else { return 0 }
+        return previousRepeats + 1
+    }
+
+    static func isSame(_ a: ChannelVolumes, _ b: ChannelVolumes) -> Bool {
+        abs(a.left - b.left) <= earChangeThreshold && abs(a.right - b.right) <= earChangeThreshold
+    }
+
+    static func changedEar(previous: ChannelVolumes?, current: ChannelVolumes) -> Ear {
+        guard let previous else { return .quieter }
+        let left = abs(current.left - previous.left) > earChangeThreshold
+        let right = abs(current.right - previous.right) > earChangeThreshold
+        switch (left, right) {
+        case (true, false): return .left
+        case (false, true): return .right
+        default: return .quieter
+        }
     }
 
     /// Same device still default (incl. wake/unlock): leave volume and balance alone.

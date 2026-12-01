@@ -125,6 +125,53 @@ import Testing
         #expect(Rules.driftAction(reading: 0.3, corrections: 5, config: config) == .giveUp(at: 0.3))
     }
 
+    // MARK: ear matching
+
+    static let even = ChannelVolumes(left: 50, right: 50)
+
+    @Test(arguments: [
+        (even, ChannelVolumes(left: 30, right: 50), EarMatch.match(level: 30, follow: .left)),
+        (even, ChannelVolumes(left: 50, right: 20), .match(level: 20, follow: .right)),
+        (even, ChannelVolumes(left: 70, right: 50), .match(level: 70, follow: .left)),
+        (even, ChannelVolumes(left: 50, right: 80), .match(level: 80, follow: .right)),
+        (even, ChannelVolumes(left: 40, right: 20), .match(level: 20, follow: .quieter)),
+        (even, ChannelVolumes(left: 50.3, right: 20), .match(level: 20, follow: .right)),
+        (even, ChannelVolumes(left: 50, right: 50.2), .match(level: 50, follow: .quieter)),
+    ])
+    func earMatchFollowsTheChangedEar(previous: ChannelVolumes, current: ChannelVolumes, expected: EarMatch) {
+        #expect(Rules.earMatch(previous: previous, current: current) == expected)
+    }
+
+    @Test func earMatchWithoutBaselineUsesQuieterEar() {
+        let current = ChannelVolumes(left: 40, right: 25)
+        #expect(Rules.earMatch(previous: nil, current: current) == .match(level: 25, follow: .quieter))
+    }
+
+    static let lowered = ChannelVolumes(left: 10, right: 20)
+
+    @Test(arguments: [
+        (nil, 0, 0),
+        (lowered, 0, 1),
+        (ChannelVolumes(left: 10.2, right: 20), 1, 2),
+        (ChannelVolumes(left: 5, right: 20), 1, 0),
+    ])
+    func repeatedMatchesCountReadingsThatDidNotChange(lastAttempt: ChannelVolumes?, previousRepeats: Int,
+                                                       expected: Int) {
+        #expect(Rules.matchRepeats(lastAttempt: lastAttempt, current: Self.lowered, previousRepeats: previousRepeats)
+            == expected)
+    }
+
+    @Test(arguments: [(0, EarMatch.match(level: 10, follow: .left)), (1, .match(level: 10, follow: .left)),
+                      (2, .recenter)])
+    func earMatchRecentersAfterIneffectiveMatches(repeats: Int, expected: EarMatch) {
+        let previous = ChannelVolumes(left: 20, right: 20)
+        #expect(Rules.earMatch(previous: previous, current: Self.lowered, repeats: repeats) == expected)
+    }
+
+    @Test func earMatchWithoutChannelReadingRecenters() {
+        #expect(Rules.earMatch(previous: Self.even, current: nil) == .recenter)
+    }
+
     // MARK: device changes
 
     static let airpods = DeviceRead(present: true, name: "AirPods Pro", uid: "a")

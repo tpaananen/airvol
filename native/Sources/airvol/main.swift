@@ -29,6 +29,7 @@ func printStatus(audio: CoreAudioSystem, config: Config) {
     print("UID:     \(audio.uid(device) ?? "n/a")")
     print("Volume:  \(audio.volume(device).map { String(format: "%.1f", $0) } ?? "n/a")")
     print("Balance: \(audio.balance(device).map { String(format: "%.3f", $0) } ?? "n/a")")
+    print("Ears:    \(audio.channelVolumes(device).map { String(format: "L %.1f, R %.1f", $0.left, $0.right) } ?? "n/a")")
     print("Target:  \(Rules.isTarget(name: name, match: config.deviceName) ? "yes" : "no") "
         + "(matches \"\(config.deviceName)\", cap \(config.targetVolume))")
 }

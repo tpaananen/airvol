@@ -34,7 +34,7 @@ When a device whose name contains "airpods" becomes the default output:
 
 - The volume is lowered to the target if it is higher. A quieter starting level is kept. This happens only at connect, so later manual changes stick.
 - macOS often ignores or reverts the first change, so airvol re-checks with increasing delays (up to 10 attempts, about 10 s) and only declares success after two good checks in a row.
-- The balance is centered and kept centered for 30 s after connect (macOS sometimes restores an old value), with at most 5 corrections. After that, manual balance changes are left alone.
+- The balance is centered at connect and kept centered for 30 s (macOS sometimes restores an old value), with at most 5 corrections. A drift in this window is corrected by setting the other ear to the level of the ear that changed, so a lowered ear is not raised back up. When both ears changed, both are set to the quieter level. A raised ear is followed too, so the volume can go above the target during the window; the cap applies only at connect. If macOS ignores the per-ear change twice, airvol centers the balance instead, which raises the quieter ear. After the window, manual balance changes are left alone.
 - Waking or unlocking the Mac with the same AirPods still connected changes nothing.
 - A notification appears only when the volume or balance could not be set. Successful connects are logged without a notification.
 
@@ -114,7 +114,7 @@ The Swift package lives in [native/](native/):
 
 | Path | Contents |
 | --- | --- |
-| `Sources/AirvolCore/Rules.swift` | Pure decision functions: retry delays, balance and volume decisions, device-change handling |
+| `Sources/AirvolCore/Rules.swift` | Pure decision functions: retry delays, balance, ear-matching and volume decisions, device-change handling |
 | `Sources/AirvolCore/VolumeGuard.swift` | Per-connection state; applies what `Rules` decides |
 | `Sources/AirvolCore/Ports.swift` | Protocols for audio, timers, logging and notifications |
 | `Sources/airvol/` | CoreAudio, dispatch, unified-log and notification adapters, and `main.swift` |
@@ -124,7 +124,7 @@ The Swift package lives in [native/](native/):
 cd native
 make test      # run the tests (adds the Swift Testing paths needed with Command Line Tools only)
 make run       # run in the foreground, logs printed to the terminal
-make status    # print the current output device, volume and balance
+make status    # print the current output device, volume, balance and per-ear volumes
 ```
 
 ## Hammerspoon alternative

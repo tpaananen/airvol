@@ -50,6 +50,20 @@ final class CoreAudioSystem: AudioSystem {
         setFloat(device, Self.balance, Float32(balance))
     }
 
+    /// Per-ear volume scalars on the device's left and right stereo channels.
+    func channelVolumes(_ device: DeviceID) -> ChannelVolumes? {
+        let (left, right) = stereoChannels(device)
+        guard let l = float(device, kAudioDevicePropertyVolumeScalar, element: left),
+              let r = float(device, kAudioDevicePropertyVolumeScalar, element: right) else { return nil }
+        return ChannelVolumes(left: Double(l) * 100, right: Double(r) * 100)
+    }
+
+    func setChannelVolumes(_ device: DeviceID, _ volumes: ChannelVolumes) {
+        let (left, right) = stereoChannels(device)
+        setFloat(device, kAudioDevicePropertyVolumeScalar, Float32(volumes.left / 100), element: left)
+        setFloat(device, kAudioDevicePropertyVolumeScalar, Float32(volumes.right / 100), element: right)
+    }
+
     func observeDevice(_ device: DeviceID, onChange: @escaping () -> Void) -> Cancellable {
         let block: AudioObjectPropertyListenerBlock = { _, _ in onChange() }
         // wildcard element: per-channel scalars report on channel elements, not on main
@@ -89,8 +103,18 @@ final class CoreAudioSystem: AudioSystem {
         return value.takeRetainedValue() as String
     }
 
-    private func float(_ device: DeviceID, _ selector: AudioObjectPropertySelector) -> Float32? {
-        var address = Self.address(selector)
+    /// Channel numbers of the left and right speakers; 1 and 2 when the device does not say.
+    private func stereoChannels(_ device: DeviceID) -> (left: UInt32, right: UInt32) {
+        var address = Self.address(kAudioDevicePropertyPreferredChannelsForStereo)
+        var channels: (UInt32, UInt32) = (1, 2)
+        var size = UInt32(MemoryLayout<(UInt32, UInt32)>.size)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &size, &channels)
+        return status == noErr ? channels : (1, 2)
+    }
+
+    private func float(_ device: DeviceID, _ selector: AudioObjectPropertySelector,
+                       element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> Float32? {
+        var address = Self.address(selector, element: element)
         guard AudioObjectHasProperty(device, &address) else { return nil }
         var value: Float32 = 0
         var size = UInt32(MemoryLayout<Float32>.size)
@@ -99,8 +123,9 @@ final class CoreAudioSystem: AudioSystem {
     }
 
     /// Failures are not reported here; the guard verifies every set by reading it back.
-    private func setFloat(_ device: DeviceID, _ selector: AudioObjectPropertySelector, _ value: Float32) {
-        var address = Self.address(selector)
+    private func setFloat(_ device: DeviceID, _ selector: AudioObjectPropertySelector, _ value: Float32,
+                          element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) {
+        var address = Self.address(selector, element: element)
         var value = value
         _ = AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
     }

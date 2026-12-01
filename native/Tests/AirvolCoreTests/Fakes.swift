@@ -57,12 +57,31 @@ final class FakeDevice {
     var unreadable = false
     /// Number of upcoming volume sets that macOS silently ignores.
     var ignoredVolumeSets = 0
+    /// Number of upcoming per-ear volume sets that macOS silently ignores.
+    var ignoredChannelSets = 0
+    /// nil = device does not report per-ear volumes.
+    private(set) var channels: ChannelVolumes?
 
-    init(name: String, uid: String, volume: Double, balance: Double?) {
+    init(name: String, uid: String, volume: Double, balance: Double?, channels: ChannelVolumes? = nil) {
         self.name = name
         self.uid = uid
         self.volume = volume
         self.balance = balance
+        self.channels = channels
+    }
+
+    /// Sets both ears and derives main volume and balance like macOS: the main volume follows
+    /// the louder ear, and the balance leans towards it.
+    func setChannels(left: Double, right: Double) {
+        channels = ChannelVolumes(left: left, right: right)
+        volume = max(left, right)
+        balance = FakeDevice.balance(left: left, right: right)
+    }
+
+    static func balance(left: Double, right: Double) -> Double {
+        if left == right { return 0.5 }
+        // 0.0 = left, 1.0 = right; the louder ear keeps full level
+        return left > right ? 0.5 * (right / left) : 1 - 0.5 * (left / right)
     }
 }
 
@@ -85,6 +104,7 @@ final class FakeAudioSystem: AudioSystem {
     var defaultDevice: DeviceID?
     private(set) var volumeSets: [Double] = []
     private(set) var balanceSets: [Double] = []
+    private(set) var channelSets: [ChannelVolumes] = []
     private var observers: [Observer] = []
 
     func add(_ id: DeviceID, _ device: FakeDevice) {
@@ -94,6 +114,12 @@ final class FakeAudioSystem: AudioSystem {
     /// Balance changed by the user or by macOS restoring a stored value.
     func changeBalanceExternally(_ id: DeviceID, to balance: Double) {
         devices[id]?.balance = balance
+        notify(id)
+    }
+
+    /// Per-ear volumes changed by the user or by macOS.
+    func changeChannelsExternally(_ id: DeviceID, left: Double, right: Double) {
+        devices[id]?.setChannels(left: left, right: right)
         notify(id)
     }
 
@@ -123,7 +149,25 @@ final class FakeAudioSystem: AudioSystem {
     func setBalance(_ id: DeviceID, _ balance: Double) {
         balanceSets.append(balance)
         guard let device = devices[id], device.balance != nil else { return }
+        if let ears = device.channels, balance == 0.5 {
+            // macOS centers by raising the quieter ear to the louder one
+            let louder = max(ears.left, ears.right)
+            device.setChannels(left: louder, right: louder)
+        }
         device.balance = balance
+        notify(id)
+    }
+
+    func channelVolumes(_ id: DeviceID) -> ChannelVolumes? { readable(id)?.channels }
+
+    func setChannelVolumes(_ id: DeviceID, _ volumes: ChannelVolumes) {
+        channelSets.append(volumes)
+        guard let device = devices[id], device.channels != nil else { return }
+        if device.ignoredChannelSets > 0 {
+            device.ignoredChannelSets -= 1
+            return
+        }
+        device.setChannels(left: volumes.left, right: volumes.right)
         notify(id)
     }
 
@@ -175,8 +219,9 @@ final class Harness {
 
     /// Adds the AirPods and makes them the default output, as macOS does on connect.
     @discardableResult
-    func connectAirPods(volume: Double = 50, balance: Double? = 0.5, uid: String = "airpods-1") -> FakeDevice {
-        let device = FakeDevice(name: "AirPods Pro", uid: uid, volume: volume, balance: balance)
+    func connectAirPods(volume: Double = 50, balance: Double? = 0.5, uid: String = "airpods-1",
+                        channels: ChannelVolumes? = nil) -> FakeDevice {
+        let device = FakeDevice(name: "AirPods Pro", uid: uid, volume: volume, balance: balance, channels: channels)
         audio.add(Harness.airpods, device)
         switchDefault(to: Harness.airpods)
         return device

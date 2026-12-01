@@ -21,6 +21,11 @@ public final class VolumeGuard {
         var balanceUnsupported = false
         var alertShown = false
         var corrections = 0
+        /// Per-ear volumes last read while the balance was even, used to find the ear that changed.
+        var channels: ChannelVolumes?
+        /// Reading the last ear match started from, and how many matches in a row started from it.
+        var lastMatchFrom: ChannelVolumes?
+        var matchRepeats = 0
         /// Initial enforcement is running; drift events are left to it.
         var enforcing = true
         /// Inside the guard window; drift is corrected.
@@ -188,6 +193,7 @@ public final class VolumeGuard {
     /// Hands over from enforcement to drift correction (watcher + settle checks).
     private func finishEnforcement(_ c: Connection) {
         c.enforcing = false
+        c.channels = c.watchedDevice.flatMap(audio.channelVolumes)
         schedule(c, after: config.settleChecks[0]) { self.settleCheck(c, index: 0) }
     }
 
@@ -287,6 +293,8 @@ public final class VolumeGuard {
         }
     }
 
+    /// Corrects balance drift, usually by matching the ears (see `matchEars`). The name and the
+    /// "re-centering" log text predate ear matching and are kept for log filters.
     /// Returns true when a correction was made.
     @discardableResult
     private func recenterBalance(_ c: Connection, device: DeviceID, reason: String) -> Bool {
@@ -294,6 +302,11 @@ public final class VolumeGuard {
 
         switch Rules.driftAction(reading: audio.balance(device), corrections: c.corrections, config: config) {
         case .none:
+            // the only place the baseline moves: after a read shows even ears, whether from a
+            // user volume change or a correction that reached the device
+            c.channels = audio.channelVolumes(device) ?? c.channels
+            c.lastMatchFrom = nil
+            c.matchRepeats = 0
             return false
         case .giveUp(let at):
             log(String(format: "%@: balance still drifting (%.3f) after %d corrections, giving up for this connection",
@@ -304,8 +317,26 @@ public final class VolumeGuard {
             c.corrections += 1
             log(String(format: "%@: balance drifted to %.3f, re-centering (%d/%d)",
                        reason, from, c.corrections, config.maxCorrections))
-            audio.setBalance(device, config.targetBalance)
+            matchEars(c, device: device, reason: reason)
             return true
+        }
+    }
+
+    /// Sets the other ear to the level of the ear that changed. Centering the balance instead
+    /// would raise the quieter ear, because macOS keeps the louder ear's level.
+    /// The baseline is not moved here: the write may be ignored, and only a later read shows it.
+    private func matchEars(_ c: Connection, device: DeviceID, reason: String) {
+        let current = audio.channelVolumes(device)
+        c.matchRepeats = Rules.matchRepeats(lastAttempt: c.lastMatchFrom, current: current, previousRepeats: c.matchRepeats)
+
+        switch Rules.earMatch(previous: c.channels, current: current, repeats: c.matchRepeats) {
+        case .recenter:
+            if current != nil { log("\(reason): per-ear volumes not applied, centering balance instead") }
+            audio.setBalance(device, config.targetBalance)
+        case .match(let level, let follow):
+            log("\(reason): matching both ears to \(follow.rawValue) ear (\(Rules.number(level)))")
+            c.lastMatchFrom = current
+            audio.setChannelVolumes(device, ChannelVolumes(left: level, right: level))
         }
     }
 

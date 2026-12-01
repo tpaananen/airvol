@@ -96,6 +96,99 @@ import Testing
         #expect(h.scheduler.pendingCount == 0)
     }
 
+    // MARK: per-ear matching
+
+    /// Connects AirPods that report per-ear volumes and finishes enforcement.
+    func connectedWithEars(volume: Double = 20) -> Harness {
+        let h = Harness()
+        h.connectAirPods(volume: volume, channels: ChannelVolumes(left: volume, right: volume))
+        h.scheduler.advance(by: 0.5)
+        return h
+    }
+
+    @Test func loweredEarIsFollowedByTheOtherEar() {
+        let h = connectedWithEars()
+        h.audio.changeChannelsExternally(Harness.airpods, left: 10, right: 20)
+        h.scheduler.advance(by: 0.5)
+
+        #expect(h.airpods.channels == ChannelVolumes(left: 10, right: 10))
+        #expect(h.airpods.balance == 0.5)
+        #expect(h.audio.balanceSets.isEmpty)
+        #expect(h.log.contains("Watcher: balance drifted to"))
+        #expect(h.log.contains("Watcher: matching both ears to left ear (10)"))
+    }
+
+    @Test func raisedEarIsFollowedByTheOtherEar() {
+        let h = connectedWithEars()
+        h.audio.changeChannelsExternally(Harness.airpods, left: 20, right: 35)
+        h.scheduler.advance(by: 0.5)
+
+        #expect(h.airpods.channels == ChannelVolumes(left: 35, right: 35))
+        #expect(h.log.contains("Watcher: matching both ears to right ear (35)"))
+    }
+
+    @Test func bothEarsChangedSilentlyUseTheQuieterEar() {
+        let h = connectedWithEars()
+        h.scheduler.advance(by: 1)
+        h.airpods.setChannels(left: 40, right: 15) // macOS restores stored values without an event
+        h.scheduler.advance(by: 2)
+
+        #expect(h.airpods.channels == ChannelVolumes(left: 15, right: 15))
+        #expect(h.log.contains("Settle check 2: matching both ears to quieter ear (15)"))
+    }
+
+    @Test func evenVolumeChangeMovesTheBaseline() {
+        let h = connectedWithEars()
+        h.audio.changeChannelsExternally(Harness.airpods, left: 40, right: 40) // main volume raised
+        h.scheduler.advance(by: 0.5)
+        #expect(!h.log.contains("matching"))
+
+        h.audio.changeChannelsExternally(Harness.airpods, left: 40, right: 25)
+        h.scheduler.advance(by: 0.5)
+        #expect(h.airpods.channels == ChannelVolumes(left: 25, right: 25))
+        // the first settle check may catch it before the watcher's debounce
+        #expect(h.log.contains(": matching both ears to right ear (25)"))
+    }
+
+    @Test func ignoredEarMatchIsRetriedFromTheOldBaseline() {
+        let h = connectedWithEars()
+        h.airpods.ignoredChannelSets = 1
+        h.audio.changeChannelsExternally(Harness.airpods, left: 10, right: 20)
+        h.scheduler.advance(by: 0.5)
+        #expect(h.airpods.channels == ChannelVolumes(left: 10, right: 20))
+
+        h.scheduler.advance(by: 3)
+        #expect(h.audio.channelSets == [ChannelVolumes(left: 10, right: 10), ChannelVolumes(left: 10, right: 10)])
+        #expect(h.airpods.channels == ChannelVolumes(left: 10, right: 10))
+        #expect(h.audio.balanceSets.isEmpty)
+    }
+
+    @Test func ineffectiveEarMatchesFallBackToCentering() {
+        let h = connectedWithEars()
+        h.airpods.ignoredChannelSets = .max
+        h.audio.changeChannelsExternally(Harness.airpods, left: 10, right: 20)
+        h.scheduler.advance(by: 10)
+
+        #expect(h.audio.channelSets.count == 2)
+        #expect(h.audio.balanceSets == [0.5])
+        #expect(h.airpods.balance == 0.5)
+        #expect(h.guardian.status?.guarded == true)
+    }
+
+    @Test func earMatchingSharesTheCorrectionLimit() {
+        let h = connectedWithEars()
+        for _ in 1...6 {
+            h.audio.changeChannelsExternally(Harness.airpods, left: 5, right: 20)
+            h.scheduler.advance(by: 0.5)
+            h.audio.changeChannelsExternally(Harness.airpods, left: 20, right: 20)
+            h.scheduler.advance(by: 0.5)
+        }
+
+        #expect(h.log.contains("re-centering (5/5)"))
+        #expect(h.log.contains("after 5 corrections, giving up for this connection"))
+        #expect(h.guardian.status?.guarded == false)
+    }
+
     @Test func manualVolumeChangeAfterConnectSticks() {
         let h = connected()
         h.airpods.volume = 60
