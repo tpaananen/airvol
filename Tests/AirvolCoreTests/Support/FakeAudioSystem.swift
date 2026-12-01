@@ -1,52 +1,5 @@
 @testable import AirvolCore
 
-/// Virtual clock: scheduled actions run only when the test calls `advance(by:)`.
-final class FakeScheduler: Scheduler {
-    final class Item: Cancellable {
-        let time: Double
-        let order: Int
-        let action: () -> Void
-        var cancelled = false
-
-        init(time: Double, order: Int, action: @escaping () -> Void) {
-            self.time = time
-            self.order = order
-            self.action = action
-        }
-
-        func cancel() { cancelled = true }
-    }
-
-    private(set) var now = 0.0
-    private var items: [Item] = []
-    private var nextOrder = 0
-
-    func after(_ seconds: Double, _ action: @escaping () -> Void) -> Cancellable {
-        nextOrder += 1
-        let item = Item(time: now + seconds, order: nextOrder, action: action)
-        items.append(item)
-        return item
-    }
-
-    /// Runs due actions in time order, including ones they schedule within the window.
-    func advance(by seconds: Double) {
-        let end = now + seconds
-        while let item = nextDue(before: end) {
-            items.removeAll { $0 === item }
-            now = item.time
-            item.action()
-        }
-        now = end
-    }
-
-    var pendingCount: Int { items.filter { !$0.cancelled }.count }
-
-    private func nextDue(before end: Double) -> Item? {
-        items.filter { !$0.cancelled && $0.time <= end }
-            .min { ($0.time, $0.order) < ($1.time, $1.order) }
-    }
-}
-
 final class FakeDevice {
     var name: String
     var uid: String
@@ -55,6 +8,10 @@ final class FakeDevice {
     var balance: Double?
     /// When true, every read returns nil (Bluetooth handshake in progress).
     var unreadable = false
+    /// When true, only the UID read returns nil; the name still reads.
+    var uidUnreadable = false
+    /// When true, only the volume read returns nil.
+    var volumeUnreadable = false
     /// Number of upcoming volume sets that macOS silently ignores.
     var ignoredVolumeSets = 0
     /// Number of upcoming per-ear volume sets that macOS silently ignores.
@@ -131,8 +88,8 @@ final class FakeAudioSystem: AudioSystem {
 
     func defaultOutputDevice() -> DeviceID? { defaultDevice }
     func name(_ id: DeviceID) -> String? { readable(id)?.name }
-    func uid(_ id: DeviceID) -> String? { readable(id)?.uid }
-    func volume(_ id: DeviceID) -> Double? { readable(id)?.volume }
+    func uid(_ id: DeviceID) -> String? { readable(id).flatMap { $0.uidUnreadable ? nil : $0.uid } }
+    func volume(_ id: DeviceID) -> Double? { readable(id).flatMap { $0.volumeUnreadable ? nil : $0.volume } }
     func balance(_ id: DeviceID) -> Double? { readable(id)?.balance }
 
     func setVolume(_ id: DeviceID, _ volume: Double) {
@@ -187,50 +144,4 @@ final class FakeAudioSystem: AudioSystem {
             observer.onChange()
         }
     }
-}
-
-final class RecordingLog: LogSink {
-    private(set) var lines: [String] = []
-    func log(_ message: String) { lines.append(message) }
-    func contains(_ text: String) -> Bool { lines.contains { $0.contains(text) } }
-    func clear() { lines.removeAll() }
-}
-
-final class RecordingNotifier: Notifier {
-    private(set) var messages: [String] = []
-    func notify(_ message: String) { messages.append(message) }
-}
-
-/// Wires a VolumeGuard to fakes. Device 1 is the AirPods, device 2 the built-in speakers.
-final class Harness {
-    static let airpods: DeviceID = 1
-    static let speakers: DeviceID = 2
-
-    let scheduler = FakeScheduler()
-    let audio = FakeAudioSystem()
-    let log = RecordingLog()
-    let notifier = RecordingNotifier()
-    let guardian: VolumeGuard
-
-    init(config: Config = Config()) {
-        guardian = VolumeGuard(config: config, audio: audio, scheduler: scheduler, log: log, notifier: notifier)
-        audio.add(Harness.speakers, FakeDevice(name: "MacBook Pro Speakers", uid: "speakers", volume: 40, balance: 0.5))
-    }
-
-    /// Adds the AirPods and makes them the default output, as macOS does on connect.
-    @discardableResult
-    func connectAirPods(volume: Double = 50, balance: Double? = 0.5, uid: String = "airpods-1",
-                        channels: ChannelVolumes? = nil) -> FakeDevice {
-        let device = FakeDevice(name: "AirPods Pro", uid: uid, volume: volume, balance: balance, channels: channels)
-        audio.add(Harness.airpods, device)
-        switchDefault(to: Harness.airpods)
-        return device
-    }
-
-    func switchDefault(to id: DeviceID?) {
-        audio.defaultDevice = id
-        guardian.defaultOutputChanged(.defaultOutput)
-    }
-
-    var airpods: FakeDevice { audio.devices[Harness.airpods]! }
 }

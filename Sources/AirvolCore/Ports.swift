@@ -1,3 +1,5 @@
+import Foundation
+
 /// CoreAudio device identifier (same as `AudioObjectID`).
 public typealias DeviceID = UInt32
 
@@ -7,7 +9,7 @@ public protocol Cancellable {
 }
 
 /// Per-ear output volumes, 0–100 like the main volume.
-public struct ChannelVolumes: Equatable {
+public struct ChannelVolumes: Equatable, Sendable {
     public let left: Double
     public let right: Double
 
@@ -34,9 +36,9 @@ public protocol AudioSystem {
     func observeDevice(_ device: DeviceID, onChange: @escaping () -> Void) -> Cancellable
 }
 
-/// Runs an action once after a delay in seconds.
+/// Runs an action once after a delay.
 public protocol Scheduler {
-    func after(_ seconds: Double, _ action: @escaping () -> Void) -> Cancellable
+    func after(_ seconds: TimeInterval, _ action: @escaping () -> Void) -> Cancellable
 }
 
 public protocol LogSink {

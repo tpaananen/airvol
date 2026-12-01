@@ -1,4 +1,5 @@
 import Testing
+
 @testable import AirvolCore
 
 @Suite struct RulesTests {
@@ -47,7 +48,9 @@ import Testing
     }
 
     @Test func offCenterBalanceIsRecentered() {
-        #expect(Rules.balanceDecision(reading: 0.3, seenBefore: false, isFinal: false, config: config) == .recenter(from: 0.3))
+        #expect(
+            Rules.balanceDecision(reading: 0.3, seenBefore: false, isFinal: false, config: config)
+                == .recenter(from: 0.3))
     }
 
     @Test func missingBalanceWaitsUntilFinalAttempt() {
@@ -93,7 +96,8 @@ import Testing
     }
 
     @Test func unsupportedBalanceCountsAsGood() {
-        let outcome = Rules.passOutcome(volume: 20, balance: .unsupported, previousStable: 1, attempt: 2, config: config)
+        let outcome = Rules.passOutcome(
+            volume: 20, balance: .unsupported, previousStable: 1, attempt: 2, config: config)
         #expect(outcome.step == .success(lockedVolume: 20))
     }
 
@@ -155,14 +159,19 @@ import Testing
         (ChannelVolumes(left: 10.2, right: 20), 1, 2),
         (ChannelVolumes(left: 5, right: 20), 1, 0),
     ])
-    func repeatedMatchesCountReadingsThatDidNotChange(lastAttempt: ChannelVolumes?, previousRepeats: Int,
-                                                       expected: Int) {
-        #expect(Rules.matchRepeats(lastAttempt: lastAttempt, current: Self.lowered, previousRepeats: previousRepeats)
-            == expected)
+    func repeatedMatchesCountReadingsThatDidNotChange(
+        lastAttempt: ChannelVolumes?, previousRepeats: Int,
+        expected: Int
+    ) {
+        #expect(
+            Rules.matchRepeats(lastAttempt: lastAttempt, current: Self.lowered, previousRepeats: previousRepeats)
+                == expected)
     }
 
-    @Test(arguments: [(0, EarMatch.match(level: 10, follow: .left)), (1, .match(level: 10, follow: .left)),
-                      (2, .recenter)])
+    @Test(arguments: [
+        (0, EarMatch.match(level: 10, follow: .left)), (1, .match(level: 10, follow: .left)),
+        (2, .recenter),
+    ])
     func earMatchRecentersAfterIneffectiveMatches(repeats: Int, expected: EarMatch) {
         let previous = ChannelVolumes(left: 20, right: 20)
         #expect(Rules.earMatch(previous: previous, current: Self.lowered, repeats: repeats) == expected)
@@ -236,30 +245,5 @@ import Testing
     ])
     func pendingDefaultOutputIsNotLost(pending: Event?, new: Event, expected: Event) {
         #expect(Rules.mergedEvent(pending: pending, new: new) == expected)
-    }
-
-    // MARK: texts
-
-    @Test func unreadableAlertDoesNotMentionBalance() {
-        #expect(Rules.unreadableAlert(name: "AirPods", target: 20)
-                == "AirPods connected, volume targeting to 20 did not succeed. Device could not be read")
-    }
-
-    // The nil-volume row stays: enforcement can give up with a readable device whose volume never answered.
-    @Test(arguments: [
-        (Double?(50), BalanceState.ok, "AirPods connected, volume targeting to 20 did not succeed. Current volume 50"),
-        (50.0, .pending,
-         "AirPods connected, volume targeting to 20 did not succeed. Current volume 50, balance could not be centered"),
-        (nil, .pending,
-         "AirPods connected, volume targeting to 20 did not succeed. Current volume n/a, balance could not be centered"),
-        (20.0, .pending, "AirPods connected, volume set to 20, balance could not be centered"),
-    ])
-    func failureAlertNamesWhatFailed(volume: Double?, balance: BalanceState, expected: String) {
-        #expect(Rules.failureAlert(name: "AirPods", target: 20, volume: volume, balance: balance) == expected)
-    }
-
-    @Test(arguments: [(30.0, "30"), (2.5, "2.5")])
-    func numbersPrintWithoutTrailingZeros(value: Double, expected: String) {
-        #expect(Rules.number(value) == expected)
     }
 }

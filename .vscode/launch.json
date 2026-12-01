@@ -4,21 +4,21 @@
       "type": "swift",
       "request": "launch",
       "args": [],
-      "cwd": "${workspaceFolder:airvol}/native",
-      "name": "Debug airvol (native)",
+      "cwd": "${workspaceFolder:airvol}",
+      "name": "Debug airvol",
       "target": "airvol",
       "configuration": "debug",
-      "preLaunchTask": "swift: Build Debug airvol (native)"
+      "preLaunchTask": "swift: Build Debug airvol"
     },
     {
       "type": "swift",
       "request": "launch",
       "args": [],
-      "cwd": "${workspaceFolder:airvol}/native",
-      "name": "Release airvol (native)",
+      "cwd": "${workspaceFolder:airvol}",
+      "name": "Release airvol",
       "target": "airvol",
       "configuration": "release",
-      "preLaunchTask": "swift: Build Release airvol (native)"
+      "preLaunchTask": "swift: Build Release airvol"
     }
   ]
 }

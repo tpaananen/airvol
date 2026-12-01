@@ -5,12 +5,10 @@ set -euo pipefail
 readonly LABEL="com.airvol.agent"
 readonly DOMAIN="com.airvol"
 readonly ROOT="$(cd "$(dirname "$0")" && pwd)"
-readonly NATIVE="$ROOT/native"
 readonly INSTALL_DIR="$HOME/Library/Application Support/airvol"
 readonly BINARY="$INSTALL_DIR/airvol"
 readonly PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 readonly GUI="gui/$(id -u)"
-readonly CLT_DEV="/Library/Developer/CommandLineTools/Library/Developer"
 
 usage() {
     cat <<EOF
@@ -32,6 +30,7 @@ info() { echo "==> $*"; }
 require_tools() {
     [[ "$(uname -s)" == "Darwin" ]] || die "airvol runs on macOS only"
     command -v swift >/dev/null || die "Swift not found. Install the Command Line Tools: xcode-select --install"
+    command -v make >/dev/null || die "make not found. Install the Command Line Tools: xcode-select --install"
 }
 
 BUILD_SYSTEM_FLAGS=""
@@ -39,38 +38,30 @@ BUILD_SYSTEM_FLAGS=""
 # The default build system fails to start on some Command Line Tools-only setups;
 # probe it once with a small build and fall back to the legacy one.
 choose_build_system() {
-    if ! (cd "$NATIVE" && swift build --target AirvolCore >/dev/null 2>&1); then
+    info "Checking the Swift build system (the first build after a toolchain update can take minutes)"
+    if ! (cd "$ROOT" && swift build --target AirvolCore >/dev/null 2>&1); then
+        info "Default build system unavailable, using --build-system native"
         BUILD_SYSTEM_FLAGS="--build-system native"
     fi
 }
 
-# Runs `swift <command>` in the package with the chosen build system.
-swift_pkg() {
-    # shellcheck disable=SC2086 # empty or two words, split on purpose
-    (cd "$NATIVE" && swift "$@" $BUILD_SYSTEM_FLAGS)
-}
-
-# Swift Testing ships outside the default search paths when only Command Line Tools are installed.
-test_flags() {
-    if [[ "$(xcode-select -p 2>/dev/null)" == "/Library/Developer/CommandLineTools" ]]; then
-        echo "-Xswiftc -F -Xswiftc $CLT_DEV/Frameworks -Xlinker -F -Xlinker $CLT_DEV/Frameworks" \
-             "-Xlinker -rpath -Xlinker $CLT_DEV/Frameworks -Xlinker -rpath -Xlinker $CLT_DEV/usr/lib"
-    fi
+# Runs a Makefile target with the chosen build system. The Makefile owns every other build flag.
+make_target() {
+    make --no-print-directory -C "$ROOT" "$1" BUILD_FLAGS="$BUILD_SYSTEM_FLAGS"
 }
 
 run_tests() {
     info "Running tests"
-    # shellcheck disable=SC2046 # flags are intentionally split into words
-    swift_pkg test $(test_flags)
+    make_target test
 }
 
 build() {
     info "Building release binary"
-    swift_pkg build -c release
+    make_target build
 }
 
 built_binary() {
-    echo "$NATIVE/.build/release/airvol"
+    echo "$ROOT/.build/release/airvol"
 }
 
 set_volume() {
@@ -80,19 +71,12 @@ set_volume() {
     defaults write "$DOMAIN" targetVolume -int "$volume"
 }
 
-warn_hammerspoon() {
-    if pgrep -xq Hammerspoon && grep -qs '\[airpods\]' "$HOME/.hammerspoon/init.lua"; then
-        echo "warning: Hammerspoon is running the airvol Lua script. Remove it from ~/.hammerspoon/init.lua" >&2
-        echo "         and reload Hammerspoon, otherwise both will adjust the volume at the same time." >&2
-    fi
-}
-
 install_files() {
     info "Installing to $INSTALL_DIR"
     mkdir -p "$INSTALL_DIR" "$(dirname "$PLIST")"
     cp "$(built_binary)" "$BINARY"
     codesign --force --sign - "$BINARY" 2>/dev/null # ad-hoc signature keeps the binary identity stable
-    sed "s|__BINARY__|$BINARY|" "$NATIVE/com.airvol.agent.plist.template" > "$PLIST"
+    sed "s|__BINARY__|$BINARY|" "$ROOT/com.airvol.agent.plist.template" > "$PLIST"
 }
 
 stop_agent() {
@@ -134,7 +118,6 @@ uninstall() {
 install() {
     local skip_tests="$1"
     require_tools
-    warn_hammerspoon
     choose_build_system
     if [[ "$skip_tests" != "yes" ]]; then run_tests; fi
     build

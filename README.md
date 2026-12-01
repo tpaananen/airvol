@@ -21,8 +21,6 @@ This could potentially lead to hearing damage especially with young kids if pare
 4. See that volume is set to 50, slider position is in the middle
    - Sometimes the volume is set properly to other than 50, but most of the times for me it is set to 50.0.
 
-See also example [console.log](console.log) how Macbook behaves when AirPods connect as default device.
-
 ### Workaround
 
 Since Apple is refusing to fix this years old major issue (I have personally reported this multiple times), we are forced to work around the issue by using 3rd party tools.
@@ -110,19 +108,25 @@ In Console.app, search for `subsystem:com.airvol` and press Start streaming. The
 
 ## Development
 
-The Swift package lives in [native/](native/):
+The Swift package lives at the repo root:
 
-| Path                                   | Contents                                                                                                  |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `Sources/AirvolCore/Rules.swift`       | Pure decision functions: retry delays, balance, ear-matching and volume decisions, device-change handling |
-| `Sources/AirvolCore/VolumeGuard.swift` | Per-connection state; applies what `Rules` decides                                                        |
-| `Sources/AirvolCore/Ports.swift`       | Protocols for audio, timers, logging and notifications                                                    |
-| `Sources/airvol/`                      | CoreAudio, dispatch, unified-log and notification adapters, and `main.swift`                              |
-| `Tests/AirvolCoreTests/`               | Swift Testing tests with a fake audio system and a virtual clock                                          |
+| Path                                    | Contents                                                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Sources/AirvolCore/Rules.swift`        | Pure decision functions: retry delays, balance, ear-matching and volume decisions, device-change handling |
+| `Sources/AirvolCore/RuleTypes.swift`    | Value types that `Rules` takes and returns                                                                |
+| `Sources/AirvolCore/Messages.swift`     | Alert and log texts                                                                                       |
+| `Sources/AirvolCore/VolumeGuard*.swift` | Applies what `Rules` decides: device changes, enforcement and the guard window                            |
+| `Sources/AirvolCore/Connection.swift`   | Per-connection state                                                                                      |
+| `Sources/AirvolCore/Ports.swift`        | Protocols for audio, timers, logging and notifications                                                    |
+| `Sources/AirvolCore/Command.swift`      | Command-line argument parsing                                                                             |
+| `Sources/airvol/`                       | The executable: `main.swift`, the `Agent` composition root, and one file per macOS adapter                |
+| `Tests/AirvolCoreTests/`                | Swift Testing tests with a fake audio system and a virtual clock                                          |
 
 ```sh
-cd native
 make test      # run the tests (adds the Swift Testing paths needed with Command Line Tools only)
+make coverage  # run the tests and print line coverage of AirvolCore
+make lint      # check formatting with swift format
+make format    # apply swift format
 make run       # run in the foreground, logs printed to the terminal
 make status    # print the current output device, volume, balance and per-ear volumes
 ```

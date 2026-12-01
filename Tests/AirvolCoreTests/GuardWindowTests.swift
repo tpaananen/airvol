@@ -1,4 +1,5 @@
 import Testing
+
 @testable import AirvolCore
 
 /// Balance drift correction during the guard window after connect.
@@ -37,7 +38,7 @@ import Testing
         h.scheduler.advance(by: 1)
         #expect(h.log.contains("Settle check 1: balance ok"))
 
-        h.airpods.balance = 0.2 // macOS restores a stored value without a change event
+        h.airpods.balance = 0.2  // macOS restores a stored value without a change event
         h.scheduler.advance(by: 2)
         #expect(h.log.contains("Settle check 2: balance drifted to 0.200, re-centering (1/5)"))
         #expect(h.airpods.balance == 0.5)
@@ -49,7 +50,7 @@ import Testing
     @Test func unreadableSettleCheckIsSkippedAndLaterChecksStillRun() {
         let h = connected()
         h.airpods.unreadable = true
-        h.airpods.balance = 0.2 // restored silently while unreadable
+        h.airpods.balance = 0.2  // restored silently while unreadable
         _ = h.scheduler.after(1) { h.airpods.unreadable = false }
 
         h.scheduler.advance(by: 3)
@@ -60,13 +61,13 @@ import Testing
 
     @Test func settleChecksStopWhenAnotherDeviceIsDefault() {
         let h = connected()
-        h.audio.defaultDevice = Harness.speakers // change event not delivered yet
+        h.audio.defaultDevice = Harness.speakers  // change event not delivered yet
         h.scheduler.advance(by: 1)
         #expect(h.log.contains("Settle check 1: default output changed, stopped"))
 
         h.scheduler.advance(by: 10)
         #expect(!h.log.contains("Settle check 2"))
-        #expect(h.scheduler.pendingCount == 1) // only the guard timer, until the change event ends the connection
+        #expect(h.scheduler.pendingCount == 1)  // only the guard timer, until the change event ends the connection
     }
 
     @Test func stopsAfterMaxCorrections() {
@@ -130,7 +131,7 @@ import Testing
     @Test func bothEarsChangedSilentlyUseTheQuieterEar() {
         let h = connectedWithEars()
         h.scheduler.advance(by: 1)
-        h.airpods.setChannels(left: 40, right: 15) // macOS restores stored values without an event
+        h.airpods.setChannels(left: 40, right: 15)  // macOS restores stored values without an event
         h.scheduler.advance(by: 2)
 
         #expect(h.airpods.channels == ChannelVolumes(left: 15, right: 15))
@@ -139,7 +140,7 @@ import Testing
 
     @Test func evenVolumeChangeMovesTheBaseline() {
         let h = connectedWithEars()
-        h.audio.changeChannelsExternally(Harness.airpods, left: 40, right: 40) // main volume raised
+        h.audio.changeChannelsExternally(Harness.airpods, left: 40, right: 40)  // main volume raised
         h.scheduler.advance(by: 0.5)
         #expect(!h.log.contains("matching"))
 

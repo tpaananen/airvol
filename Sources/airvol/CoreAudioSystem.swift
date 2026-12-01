@@ -8,7 +8,7 @@ final class CoreAudioSystem: AudioSystem {
     private let queue: DispatchQueue
 
     // CoreAudio four-character codes: vmvc = virtual main volume, vmbc = virtual main balance,
-    // volm = per-channel volume scalar. Same set the Hammerspoon version watched.
+    // volm = per-channel volume scalar.
     private static let volume = kAudioHardwareServiceDeviceProperty_VirtualMainVolume
     private static let balance = kAudioHardwareServiceDeviceProperty_VirtualMainBalance
     private static let observed = [volume, balance, kAudioDevicePropertyVolumeScalar]
@@ -21,7 +21,8 @@ final class CoreAudioSystem: AudioSystem {
         var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
         var device = AudioObjectID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
         return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
@@ -54,7 +55,8 @@ final class CoreAudioSystem: AudioSystem {
     func channelVolumes(_ device: DeviceID) -> ChannelVolumes? {
         let (left, right) = stereoChannels(device)
         guard let l = float(device, kAudioDevicePropertyVolumeScalar, element: left),
-              let r = float(device, kAudioDevicePropertyVolumeScalar, element: right) else { return nil }
+            let r = float(device, kAudioDevicePropertyVolumeScalar, element: right)
+        else { return nil }
         return ChannelVolumes(left: Double(l) * 100, right: Double(r) * 100)
     }
 
@@ -86,10 +88,11 @@ final class CoreAudioSystem: AudioSystem {
 
     // MARK: property access
 
-    private static func address(_ selector: AudioObjectPropertySelector,
-                                scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput,
-                                element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain)
-        -> AudioObjectPropertyAddress {
+    private static func address(
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput,
+        element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain
+    ) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
     }
 
@@ -112,8 +115,10 @@ final class CoreAudioSystem: AudioSystem {
         return status == noErr ? channels : (1, 2)
     }
 
-    private func float(_ device: DeviceID, _ selector: AudioObjectPropertySelector,
-                       element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> Float32? {
+    private func float(
+        _ device: DeviceID, _ selector: AudioObjectPropertySelector,
+        element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain
+    ) -> Float32? {
         var address = Self.address(selector, element: element)
         guard AudioObjectHasProperty(device, &address) else { return nil }
         var value: Float32 = 0
@@ -123,8 +128,10 @@ final class CoreAudioSystem: AudioSystem {
     }
 
     /// Failures are not reported here; the guard verifies every set by reading it back.
-    private func setFloat(_ device: DeviceID, _ selector: AudioObjectPropertySelector, _ value: Float32,
-                          element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) {
+    private func setFloat(
+        _ device: DeviceID, _ selector: AudioObjectPropertySelector, _ value: Float32,
+        element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain
+    ) {
         var address = Self.address(selector, element: element)
         var value = value
         _ = AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
@@ -138,8 +145,10 @@ private final class Listener: Cancellable {
     private let queue: DispatchQueue
     private let block: AudioObjectPropertyListenerBlock
 
-    init(object: AudioObjectID, addresses: [AudioObjectPropertyAddress], queue: DispatchQueue,
-         block: @escaping AudioObjectPropertyListenerBlock) {
+    init(
+        object: AudioObjectID, addresses: [AudioObjectPropertyAddress], queue: DispatchQueue,
+        block: @escaping AudioObjectPropertyListenerBlock
+    ) {
         self.object = object
         self.addresses = addresses
         self.queue = queue

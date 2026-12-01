@@ -1,4 +1,5 @@
 import Testing
+
 @testable import AirvolCore
 
 /// Volume and balance enforcement right after connect.
@@ -10,7 +11,7 @@ import Testing
 
         #expect(h.airpods.volume == 20)
         #expect(h.log.contains("Success: volume locked at 20, balance ok after 2 attempt(s)"))
-        #expect(h.notifier.messages.isEmpty) // only failures notify
+        #expect(h.notifier.messages.isEmpty)  // only failures notify
         #expect(h.guardian.status == VolumeGuard.Status(enforcing: false, guarded: true))
     }
 
@@ -57,7 +58,8 @@ import Testing
 
         #expect(h.audio.volumeSets.count == 10)
         #expect(h.log.contains("Final attempt done, volume 50, balance ok"))
-        #expect(h.notifier.messages == ["AirPods Pro connected, volume targeting to 20 did not succeed. Current volume 50"])
+        #expect(
+            h.notifier.messages == ["AirPods Pro connected, volume targeting to 20 did not succeed. Current volume 50"])
         #expect(h.guardian.status == VolumeGuard.Status(enforcing: false, guarded: true))
     }
 
@@ -81,9 +83,73 @@ import Testing
 
         #expect(h.log.contains("Final attempt done, device never read back cleanly"))
         #expect(h.guardian.status?.enforcing == false)
-        #expect(h.notifier.messages == [
-            "AirPods Pro connected, volume targeting to 20 did not succeed. Device could not be read",
-        ])
+        #expect(
+            h.notifier.messages == [
+                "AirPods Pro connected, volume targeting to 20 did not succeed. Device could not be read"
+            ])
+    }
+
+    @Test func unreadableUIDIsRetriedAndAlertsOnce() {
+        let h = Harness()
+        let airpods = h.connectAirPods(volume: 50)
+        airpods.uidUnreadable = true
+        h.scheduler.advance(by: 15)
+
+        #expect(h.log.contains("Attempt 2: device uid is nil"))
+        #expect(h.log.contains("Attempt 10: device uid is nil"))
+        #expect(h.log.contains("Final attempt done, device never read back cleanly"))
+        #expect(
+            h.notifier.messages == [
+                "AirPods Pro connected, volume targeting to 20 did not succeed. Device could not be read"
+            ])
+        #expect(h.guardian.status == VolumeGuard.Status(enforcing: false, guarded: true))
+    }
+
+    @Test func unreadableVolumeGivesUpWithUnknownVolume() {
+        let h = Harness()
+        let airpods = FakeDevice(name: "AirPods Pro", uid: "airpods-1", volume: 50, balance: 0.5)
+        airpods.volumeUnreadable = true
+        h.audio.add(Harness.airpods, airpods)
+        h.switchDefault(to: Harness.airpods)
+        h.scheduler.advance(by: 15)
+
+        #expect(h.audio.volumeSets.isEmpty)
+        #expect(h.log.contains("Attempt 10: volume n/a, balance ok, stable 0/2"))
+        #expect(h.log.contains("Final attempt done, volume n/a, balance ok"))
+        #expect(
+            h.notifier.messages == ["AirPods Pro connected, volume targeting to 20 did not succeed. Current volume n/a"]
+        )
+        #expect(h.guardian.status == VolumeGuard.Status(enforcing: false, guarded: true))
+    }
+
+    @Test func missingDefaultOutputDuringEnforcementIsRetried() {
+        let h = Harness()
+        h.connectAirPods(volume: 50)
+        h.audio.defaultDevice = nil  // no change event yet
+        _ = h.scheduler.after(1) { h.audio.defaultDevice = Harness.airpods }
+        h.scheduler.advance(by: 5)
+
+        #expect(h.log.contains("Warning: default output device is nil"))
+        #expect(h.log.contains("Attempt 2: no readable target device as default output"))
+        #expect(h.log.contains("Success: volume locked at 20"))
+        #expect(h.notifier.messages.isEmpty)
+        #expect(h.guardian.status == VolumeGuard.Status(enforcing: false, guarded: true))
+    }
+
+    @Test func nonTargetDefaultDuringEnforcementIsNotEnforced() {
+        let h = Harness()
+        h.connectAirPods(volume: 50)
+        h.audio.defaultDevice = Harness.speakers  // no change event yet
+        h.scheduler.advance(by: 15)
+
+        #expect(h.log.contains("Device is not a target device: MacBook Pro Speakers"))
+        #expect(h.log.contains("Final attempt done, device never read back cleanly"))
+        #expect(h.audio.devices[Harness.speakers]?.volume == 40)
+        #expect(
+            h.notifier.messages == [
+                "AirPods Pro connected, volume targeting to 20 did not succeed. Device could not be read"
+            ])
+        #expect(h.guardian.status?.enforcing == false)
     }
 
     @Test func offCenterBalanceIsCenteredAndVerified() {

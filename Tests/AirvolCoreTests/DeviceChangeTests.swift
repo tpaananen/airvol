@@ -1,4 +1,5 @@
 import Testing
+
 @testable import AirvolCore
 
 /// Reactions to default-output changes, wake and startup.
@@ -21,7 +22,7 @@ import Testing
         let h = Harness()
         h.connectAirPods(volume: 50)
         h.scheduler.advance(by: 31)
-        h.airpods.volume = 50 // quick Bluetooth drop: macOS resets to 50
+        h.airpods.volume = 50  // quick Bluetooth drop: macOS resets to 50
 
         h.switchDefault(to: Harness.airpods)
         h.scheduler.advance(by: 1)
@@ -61,7 +62,7 @@ import Testing
         let h = Harness()
         h.connectAirPods(volume: 50)
         h.audio.add(3, FakeDevice(name: "AirPods Max", uid: "airpods-2", volume: 50, balance: 0.5))
-        h.audio.defaultDevice = 3 // event not delivered yet
+        h.audio.defaultDevice = 3  // event not delivered yet
         h.scheduler.advance(by: 0.3)
 
         #expect(h.log.contains("Default device changed during enforcement, stopping"))
@@ -114,10 +115,10 @@ import Testing
         let h = Harness()
         h.connectAirPods(volume: 50)
         h.scheduler.advance(by: 31)
-        h.airpods.volume = 50 // quick Bluetooth drop: macOS resets to 50
+        h.airpods.volume = 50  // quick Bluetooth drop: macOS resets to 50
         h.airpods.unreadable = true
 
-        h.switchDefault(to: Harness.airpods) // re-read pending as .defaultOutput
+        h.switchDefault(to: Harness.airpods)  // re-read pending as .defaultOutput
         h.guardian.defaultOutputChanged(.wake)
         h.airpods.unreadable = false
         h.scheduler.advance(by: 1)
