@@ -54,7 +54,7 @@ import Testing
         h.scheduler.advance(by: 1)
 
         #expect(h.airpods.volume == 20)
-        #expect(h.notifier.messages.count == 2)
+        #expect(h.log.lines.filter { $0.hasPrefix("Success:") }.count == 2)
     }
 
     @Test func enforcementStopsWhenAnotherTargetBecomesDefault() {

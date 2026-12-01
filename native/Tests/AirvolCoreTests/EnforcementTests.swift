@@ -10,7 +10,7 @@ import Testing
 
         #expect(h.airpods.volume == 20)
         #expect(h.log.contains("Success: volume locked at 20, balance ok after 2 attempt(s)"))
-        #expect(h.notifier.messages == ["AirPods Pro connected, volume set to 20"])
+        #expect(h.notifier.messages.isEmpty) // only failures notify
         #expect(h.guardian.status == VolumeGuard.Status(enforcing: false, guarded: true))
     }
 
@@ -21,7 +21,8 @@ import Testing
 
         #expect(h.airpods.volume == 12)
         #expect(h.audio.volumeSets.isEmpty)
-        #expect(h.notifier.messages == ["AirPods Pro connected, volume set to 12"])
+        #expect(h.log.contains("Success: volume locked at 12"))
+        #expect(h.notifier.messages.isEmpty)
     }
 
     @Test func otherDevicesAreIgnored() {
@@ -104,6 +105,7 @@ import Testing
 
         h.scheduler.advance(by: 6)
         #expect(h.log.contains("Balance never reported by AirPods Pro, treating as unsupported for this connection"))
-        #expect(h.notifier.messages == ["AirPods Pro connected, volume set to 20, balance not adjustable"])
+        #expect(h.log.contains("Success: volume locked at 20, balance unsupported"))
+        #expect(h.notifier.messages.isEmpty)
     }
 }

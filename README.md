@@ -36,7 +36,7 @@ When a device whose name contains "airpods" becomes the default output:
 - macOS often ignores or reverts the first change, so airvol re-checks with increasing delays (up to 10 attempts, about 10 s) and only declares success after two good checks in a row.
 - The balance is centered and kept centered for 30 s after connect (macOS sometimes restores an old value), with at most 5 corrections. After that, manual balance changes are left alone.
 - Waking or unlocking the Mac with the same AirPods still connected changes nothing.
-- A notification shows the result.
+- A notification appears only when the volume or balance could not be set. Successful connects are logged without a notification.
 
 It uses CoreAudio directly and runs as a per-user LaunchAgent. No third-party software is needed.
 

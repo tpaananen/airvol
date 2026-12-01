@@ -159,8 +159,8 @@ public final class VolumeGuard {
 
         switch outcome.step {
         case .success(let lockedVolume):
+            // no notification on success: osascript costs more memory than the whole agent
             log("Success: volume locked at \(lockedVolume), balance \(balance.rawValue) after \(attempt) attempt(s)")
-            alertOnce(c, Rules.successAlert(name: target.name, lockedVolume: lockedVolume, balance: balance))
             finishEnforcement(c)
         case .giveUp:
             log("Final attempt done, volume \(Rules.shownVolume(volume)), balance \(balance.rawValue)")

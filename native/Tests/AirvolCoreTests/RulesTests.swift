@@ -193,13 +193,6 @@ import Testing
 
     // MARK: texts
 
-    @Test func alertTexts() {
-        #expect(Rules.successAlert(name: "AirPods", lockedVolume: 20, balance: .ok)
-                == "AirPods connected, volume set to 20")
-        #expect(Rules.successAlert(name: "AirPods", lockedVolume: 20, balance: .unsupported)
-                == "AirPods connected, volume set to 20, balance not adjustable")
-    }
-
     @Test func unreadableAlertDoesNotMentionBalance() {
         #expect(Rules.unreadableAlert(name: "AirPods", target: 20)
                 == "AirPods connected, volume targeting to 20 did not succeed. Device could not be read")

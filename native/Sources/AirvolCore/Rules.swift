@@ -204,10 +204,6 @@ public enum Rules {
 
     // MARK: texts
 
-    public static func successAlert(name: String, lockedVolume: Int, balance: BalanceState) -> String {
-        "\(name) connected, volume set to \(lockedVolume)" + (balance == .unsupported ? ", balance not adjustable" : "")
-    }
-
     /// Names only what failed: the volume, the balance, or both.
     public static func failureAlert(name: String, target: Int, volume: Double?, balance: BalanceState) -> String {
         let balanceText = balance == .pending ? ", balance could not be centered" : ""
