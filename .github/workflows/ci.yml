@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      # Xcode runners can use the default SwiftPM build system; "native" is deprecated.
+      BUILD_FLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: make lint
+      - run: make test
+      - run: make build
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes markdownlint-cli2@0.24.2
