@@ -30,6 +30,7 @@ final class Agent {
             return nil
         }
 
+        for notice in config.notices { logSink.log("Settings: \(notice)") }
         let volumeGuard = VolumeGuard(
             config: config, audio: audio, scheduler: DispatchScheduler(queue: queue),
             log: logSink, notifier: ScriptNotifier(queue: queue, log: logSink))

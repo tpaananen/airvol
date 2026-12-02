@@ -23,7 +23,7 @@ make status   # read the current output device through the real CoreAudio adapte
 make run      # run in the foreground; changes the volume of connected AirPods
 ```
 
-- Only the Command Line Tools are required, not Xcode. The Makefile adds the Swift Testing paths and defaults to `--build-system native`, because the default build system fails on Command Line Tools-only setups. `BUILD_FLAGS` overrides it (`make test BUILD_FLAGS=`); `install.sh` and CI use that, so the Makefile is the only place build flags live.
+- Only the Command Line Tools are required, not Xcode. The Makefile adds the Swift Testing paths and defaults to `--build-system native`, because the default build system fails on Command Line Tools-only setups. The default build system also fails intermittently there (the Swift Testing macro plugin is not found on a fresh build), so `install.sh` always uses the Makefile default. The Makefile filters out SwiftPM's deprecation warning for the native build system. `BUILD_FLAGS` overrides the build system (`make test BUILD_FLAGS=`); CI uses that, so the Makefile is the only place build flags live.
 - CI (`.github/workflows/ci.yml`) runs `make lint`, `make test`, `make build` and markdownlint on pushes to `main` and on pull requests.
 - Do not run `./install.sh` (without `--help` or `--status`), `make run` or `launchctl` commands unless the user asks: they change the user's audio settings or login items.
 

@@ -9,13 +9,14 @@ readonly INSTALL_DIR="$HOME/Library/Application Support/airvol"
 readonly BINARY="$INSTALL_DIR/airvol"
 readonly PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 readonly GUI="gui/$(id -u)"
+readonly MAX_INSTALL_VOLUME=50
 
 usage() {
     cat <<EOF
 Usage: ./install.sh [options]
 
   (no options)     build, run tests, install and start airvol
-  --volume N       set the target volume (0-100) before installing
+  --volume N       set the target volume (0-100) before installing; values above $MAX_INSTALL_VOLUME use $MAX_INSTALL_VOLUME
   --skip-tests     do not run the test suite
   --status         show agent state and the current output device
   --uninstall      stop and remove airvol (settings are kept)
@@ -33,21 +34,10 @@ require_tools() {
     command -v make >/dev/null || die "make not found. Install the Command Line Tools: xcode-select --install"
 }
 
-BUILD_SYSTEM_FLAGS=""
-
-# The default build system fails to start on some Command Line Tools-only setups;
-# probe it once with a small build and fall back to the legacy one.
-choose_build_system() {
-    info "Checking the Swift build system (the first build after a toolchain update can take minutes)"
-    if ! (cd "$ROOT" && swift build --target AirvolCore >/dev/null 2>&1); then
-        info "Default build system unavailable, using --build-system native"
-        BUILD_SYSTEM_FLAGS="--build-system native"
-    fi
-}
-
-# Runs a Makefile target with the chosen build system. The Makefile owns every other build flag.
+# Runs a Makefile target. The Makefile owns the build flags, including --build-system native:
+# the default build system fails intermittently on Command Line Tools-only setups.
 make_target() {
-    make --no-print-directory -C "$ROOT" "$1" BUILD_FLAGS="$BUILD_SYSTEM_FLAGS"
+    make --no-print-directory -C "$ROOT" "$1"
 }
 
 run_tests() {
@@ -66,7 +56,12 @@ built_binary() {
 
 set_volume() {
     local volume="$1"
-    [[ "$volume" =~ ^[0-9]+$ ]] && ((volume <= 100)) || die "--volume must be an integer 0-100"
+    [[ "$volume" =~ ^[0-9]+$ ]] && ((10#$volume <= 100)) || die "--volume must be an integer 0-100"
+    volume=$((10#$volume))
+    if ((volume > MAX_INSTALL_VOLUME)); then
+        info "--volume $volume is above $MAX_INSTALL_VOLUME, using $MAX_INSTALL_VOLUME"
+        volume=$MAX_INSTALL_VOLUME
+    fi
     info "Setting target volume to $volume"
     defaults write "$DOMAIN" targetVolume -int "$volume"
 }
@@ -118,7 +113,6 @@ uninstall() {
 install() {
     local skip_tests="$1"
     require_tools
-    choose_build_system
     if [[ "$skip_tests" != "yes" ]]; then run_tests; fi
     build
     stop_agent

@@ -95,6 +95,26 @@ import Testing
         #expect(c.problems().contains { $0.hasPrefix("targetVolume") })
     }
 
+    @Test(arguments: [(51, 50), (80, 50), (100, 50)])
+    func volumeAboveCapIsCappedWithNotice(volume: Int, expected: Int) {
+        let c = Config(overrides: ["targetVolume": volume])
+        #expect(c.targetVolume == expected)
+        #expect(c.notices == ["targetVolume \(volume) is above 50, using 50"])
+        #expect(c.problems().isEmpty)
+    }
+
+    @Test(arguments: [0, 20, 50])
+    func volumeAtOrBelowCapIsKept(volume: Int) {
+        let c = Config(overrides: ["targetVolume": volume])
+        #expect(c.targetVolume == volume)
+        #expect(c.notices.isEmpty)
+    }
+
+    @Test func volumeAbove100IsStillRejected() {
+        let c = Config(overrides: ["targetVolume": 101])
+        #expect(c.problems().contains { $0.hasPrefix("targetVolume") })
+    }
+
     @Test func unsortedSettleChecksAreRejected() {
         var c = Config()
         c.settleChecks = [3, 1]

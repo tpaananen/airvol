@@ -58,7 +58,7 @@ The installer copies the binary to `~/Library/Application Support/airvol/` and t
 
 | Command                            | What it does                                        |
 | ---------------------------------- | --------------------------------------------------- |
-| `./install.sh --volume 15`         | Sets the target volume, then installs               |
+| `./install.sh --volume 15`         | Sets the target volume (max 50), then installs      |
 | `./install.sh --skip-tests`        | Installs without running the test suite             |
 | `./install.sh --status`            | Shows the agent state and the current output device |
 | `./install.sh --uninstall`         | Stops and removes airvol (settings are kept)        |
@@ -77,7 +77,7 @@ launchctl kickstart -k gui/$(id -u)/com.airvol.agent   # restart to apply
 
 | Key                | Type   | Default | Meaning                                                            |
 | ------------------ | ------ | ------- | ------------------------------------------------------------------ |
-| `targetVolume`     | int    | 20      | Volume cap at connect (0–100)                                      |
+| `targetVolume`     | int    | 20      | Volume cap at connect (0–100; values above 50 use 50)              |
 | `deviceName`       | string | airpods | Case-insensitive part of the device name to act on                 |
 | `maxAttempts`      | int    | 10      | Enforcement checks before giving up                                |
 | `retryDelay`       | float  | 0.2     | First retry delay in seconds, doubles each attempt                 |

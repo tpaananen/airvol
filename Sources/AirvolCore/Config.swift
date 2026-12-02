@@ -2,7 +2,10 @@ import Foundation
 
 /// Tunable settings, read from the com.airvol defaults domain.
 public struct Config: Equatable, Sendable {
-    /// Volume cap applied at connect (0–100).
+    /// Highest `targetVolume` the agent applies; the user can still raise the volume by hand.
+    public static let maxTargetVolume = 50
+
+    /// Volume cap applied at connect (0–`maxTargetVolume`).
     public var targetVolume = 20
     /// Enforcement passes before giving up.
     var maxAttempts = 10
@@ -31,6 +34,9 @@ public struct Config: Equatable, Sendable {
     /// Their defaults stay in effect and `problems()` reports them.
     var wrongTypes: [String] = []
 
+    /// Settings that were adjusted to a usable value, e.g. a `targetVolume` above the maximum.
+    public var notices: [String] = []
+
     /// Applies overrides read from `defaults` (domain com.airvol). Unknown keys are ignored;
     /// known keys with the wrong type keep their default and are listed in `wrongTypes`.
     public init(overrides: [String: Any]) {
@@ -49,6 +55,16 @@ public struct Config: Equatable, Sendable {
         guardDuration = reader.read("guardDuration", Config.double) ?? guardDuration
         maxCorrections = reader.read("maxCorrections", Config.int) ?? maxCorrections
         wrongTypes = reader.wrongTypes
+        capTargetVolume()
+    }
+
+    /// Lowers a `targetVolume` of 51–100 to `maxTargetVolume`. Values outside 0–100 are left
+    /// for `problems()` to report.
+    private mutating func capTargetVolume() {
+        guard targetVolume > Config.maxTargetVolume && targetVolume <= 100 else { return }
+        notices.append(
+            "targetVolume \(targetVolume) is above \(Config.maxTargetVolume), using \(Config.maxTargetVolume)")
+        targetVolume = Config.maxTargetVolume
     }
 
     /// Returns a description of each invalid setting; empty when the config is usable.
